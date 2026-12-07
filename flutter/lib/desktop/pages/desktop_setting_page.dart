@@ -2632,58 +2632,168 @@ class _AboutState extends State<_About> {
         'myId': myId
       };
     }(), hasData: (data) {
-      final license = data['license'].toString();
       final version = data['version'].toString();
       final buildDate = data['buildDate'].toString();
       final fingerprint = data['fingerprint'].toString();
       final myId = data['myId'].toString();
       final appName = bind.mainGetAppNameSync();
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final mutedColor =
+          isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+      final surfaceBg =
+          isDark ? const Color(0xFF0F172A).withOpacity(0.5) : const Color(0xFFF8FAFC);
+      final borderCol =
+          isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
       final scrollController = ScrollController();
+
+      Widget infoRow(IconData icon, String label, String value) {
+        if (value.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6.0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 16, color: MyTheme.accent)
+                  .marginOnly(top: 2, right: 10),
+              SizedBox(
+                width: 88,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: mutedColor,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SelectionArea(
+                  child: Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
       return SingleChildScrollView(
         controller: scrollController,
-        child: _Card(title: '${translate('About')} $appName', children: [
+        child: _Card(title: '关于 $appName', children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(
-                height: 8.0,
-              ),
-              SelectionArea(
-                  child: Text('${translate('Version')}: $version')
-                      .marginSymmetric(vertical: 4.0)),
-              SelectionArea(
-                  child: Text('${translate('Build Date')}: $buildDate')
-                      .marginSymmetric(vertical: 4.0)),
-              if (!isWeb)
-                SelectionArea(
-                    child: Text('${translate('Fingerprint')}: $fingerprint')
-                        .marginSymmetric(vertical: 4.0)),
-              SelectionArea(
-                  child: Text('${translate('ID')}: $myId')
-                      .marginSymmetric(vertical: 4.0)),
+              const SizedBox(height: 8.0),
               Container(
-                decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
-                padding:
-                    const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
-                child: SelectionArea(
-                    child: Row(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: surfaceBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Row(
                   children: [
+                    loadIcon(44),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Copyright © ${DateTime.now().toString().substring(0, 4)} $appName. All rights reserved.\n$license',
-                            style: const TextStyle(color: Colors.white),
+                            '$appName 远程协作桌面',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '安全可控 · 低延迟高帧率 · 端到端加密远程控制与运维终端',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: mutedColor,
+                              height: 1.4,
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ],
-                )),
-              ).marginSymmetric(vertical: 4.0)
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: surfaceBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Column(
+                  children: [
+                    infoRow(Icons.verified_outlined, '当前版本', 'v$version'),
+                    Divider(height: 10, color: borderCol),
+                    infoRow(Icons.calendar_today_outlined, '构建日期', buildDate),
+                    Divider(height: 10, color: borderCol),
+                    infoRow(Icons.desktop_windows_outlined, '本机设备 ID', myId),
+                    if (!isWeb && fingerprint.isNotEmpty) ...[
+                      Divider(height: 10, color: borderCol),
+                      infoRow(Icons.fingerprint_rounded, '安全指纹', fingerprint),
+                    ],
+                    Divider(height: 10, color: borderCol),
+                    infoRow(Icons.hd_outlined, '画质与安全',
+                        '原生 4K / 最高 120 FPS GPU 硬解 · Ed25519 端到端加密'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFF1E3A8A),
+                      Color(0xFF2563EB),
+                    ],
+                  ),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+                child: SelectionArea(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Copyright © ${DateTime.now().year} $appName. All rights reserved.',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '本客户端已绑定专属加密中继与账号鉴权中心，所有远程会话均受端到端加密保护。',
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.85),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ).marginOnly(bottom: 6.0),
             ],
-          ).marginOnly(left: _kContentHMargin)
+          ).marginOnly(left: _kContentHMargin, right: _kContentHMargin)
         ]),
       );
     });
