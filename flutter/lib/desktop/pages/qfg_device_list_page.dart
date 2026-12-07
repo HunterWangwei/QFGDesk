@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -56,9 +57,24 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
 
   Future<void> _reloadLists() async {
     try {
-      final rec = await gFFI.abModel.getRecentPeers();
-      _recentPeers.assignAll(rec);
-    } catch (_) {}
+      bind.mainLoadRecentPeers();
+      final loadStr = await bind.mainLoadRecentPeersForAb(filter: '[]');
+      if (loadStr.isNotEmpty) {
+        final decoded = jsonDecode(loadStr);
+        if (decoded is List) {
+          _recentPeers.assignAll(decoded
+              .whereType<Map<String, dynamic>>()
+              .map(Peer.fromJson)
+              .toList());
+        }
+      } else if (gFFI.recentPeersModel.peers.isNotEmpty) {
+        _recentPeers.assignAll(gFFI.recentPeersModel.peers);
+      }
+    } catch (_) {
+      if (gFFI.recentPeersModel.peers.isNotEmpty) {
+        _recentPeers.assignAll(gFFI.recentPeersModel.peers);
+      }
+    }
     if (gFFI.userModel.userName.value.isNotEmpty) {
       gFFI.abModel.pullAb(force: ForcePullAb.listAndCurrent, quiet: true);
     }

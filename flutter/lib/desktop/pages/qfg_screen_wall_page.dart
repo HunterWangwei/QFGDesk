@@ -78,7 +78,18 @@ class _QfgScreenWallPageState extends State<QfgScreenWallPage> {
 
     List<Peer> candidates = [...gFFI.abModel.currentAbPeers];
     try {
-      final rec = await gFFI.abModel.getRecentPeers();
+      bind.mainLoadRecentPeers();
+      final loadStr = await bind.mainLoadRecentPeersForAb(filter: '[]');
+      final List<Peer> rec = [];
+      if (loadStr.isNotEmpty) {
+        final decoded = jsonDecode(loadStr);
+        if (decoded is List) {
+          rec.addAll(
+              decoded.whereType<Map<String, dynamic>>().map(Peer.fromJson));
+        }
+      } else {
+        rec.addAll(gFFI.recentPeersModel.peers);
+      }
       for (final p in rec) {
         if (!candidates.any((e) => e.id == p.id)) {
           candidates.add(p);
