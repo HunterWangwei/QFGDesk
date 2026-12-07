@@ -248,15 +248,27 @@ jobs:
           raw_tag="${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}"
           if [[ "$raw_tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             ver="${BASH_REMATCH[1]}"
-            echo "Syncing manifest version to $ver"
-            sed -i "0,/^version = \".*\"/s//version = \"$ver\"/" Cargo.toml
-            sed -i "0,/^version = \".*\"/s//version = \"$ver\"/" libs/portable/Cargo.toml
-            sed -i "s/^version: .*/version: ${ver}+73/" flutter/pubspec.yaml
+            echo "Syncing manifest & Cargo.lock version to $ver"
+            python3 - "$ver" <<'PY'
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          for toml in ("Cargo.toml", "libs/portable/Cargo.toml"):
+              p = pathlib.Path(toml)
+              p.write_text(re.sub(r'^version = "[^"]+"', f'version = "{ver}"', p.read_text(), count=1, flags=re.M))
+          lock = pathlib.Path("Cargo.lock")
+          txt = lock.read_text()
+          for pkg in ("rustdesk", "rustdesk-portable-packer"):
+              txt = re.sub(rf'(name = "{pkg}"\r?\nversion = )"[^"]+"', rf'\g<1>"{ver}"', txt, count=1)
+          lock.write_text(txt)
+          pub = pathlib.Path("flutter/pubspec.yaml")
+          pub.write_text(re.sub(r'^version: .*', f'version: {ver}+73', pub.read_text(), count=1, flags=re.M))
+          PY
           fi
 
       - name: Build QFGDesk core & bundle drivers
         run: |
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          if ($LASTEXITCODE -ne 0) { throw "build.py failed with exit code $LASTEXITCODE" }
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
 
           # 集成虚拟显示器驱动 usbmmidd_v2
