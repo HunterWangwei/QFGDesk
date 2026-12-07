@@ -210,9 +210,10 @@ jobs:
         shell: bash
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
+          mv ./rustdesk/rustdesk.exe ./rustdesk/QFGDesk.exe
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/QFGDesk.exe
           popd
           mkdir -p ./dist
           cp ./target/release/rustdesk-portable-packer.exe ./dist/QFGDesk-x64.exe

@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../common.dart';
 import '../../consts.dart';
+import '../../utils/http_service.dart' as http;
 import './dialog.dart';
 import './oidc_auth_status.dart';
 
@@ -1001,6 +1002,25 @@ Future<bool?> _openLoginDialog() async {
               onLogin: onLogin,
               userFocusNode: userFocusNode,
             ),
+          if (!hideAccountPasswordLogin)
+            Padding(
+              padding: const EdgeInsets.only(top: 10.0),
+              child: TextButton(
+                onPressed: isInProgress
+                    ? null
+                    : () {
+                        onDialogCancel();
+                        Future.delayed(
+                          const Duration(milliseconds: 80),
+                          () => registerDialog(initialUsername: username.text),
+                        );
+                      },
+                child: const Text(
+                  '还没有账号？立即注册',
+                  style: TextStyle(fontSize: 13),
+                ),
+              ),
+            ),
           thirdAuthWidget(),
         ],
       ),
@@ -1144,4 +1164,498 @@ void logOutConfirmDialog() {
       onCancel: close,
     );
   });
+}
+
+Future<bool?>? _activeRegisterDialog;
+
+Future<bool?> registerDialog({String? initialUsername}) {
+  final activeDialog = _activeRegisterDialog;
+  if (activeDialog != null) {
+    return activeDialog;
+  }
+  final dialog = _openRegisterDialogOnce(initialUsername: initialUsername);
+  _activeRegisterDialog = dialog;
+  return dialog;
+}
+
+Future<bool?> _openRegisterDialogOnce({String? initialUsername}) async {
+  try {
+    return await _openRegisterDialog(initialUsername: initialUsername);
+  } finally {
+    _activeRegisterDialog = null;
+  }
+}
+
+String _friendlyRegisterError(String raw) {
+  final msg = raw.trim();
+  if (msg.contains('RegisterClosed') || msg.contains('注册已关闭')) {
+    return '服务端暂未开放自助注册，请在服务端启用注册开关（RUSTDESK_API_APP_REGISTER=true）';
+  }
+  if (msg.contains('RegisterSuccessWaitAdminConfirm')) {
+    return '注册已提交，请等待管理员在后台审核启用后再登录';
+  }
+  if (msg.contains('OperationFailed')) {
+    return '注册失败：该用户名或邮箱已被占用';
+  }
+  return msg.isEmpty ? '注册请求失败，请检查网络连接' : msg;
+}
+
+Future<bool?> _openRegisterDialog({String? initialUsername}) async {
+  final appName = bind.mainGetAppNameSync();
+  final usernameCtrl = TextEditingController(text: initialUsername ?? '');
+  final emailCtrl = TextEditingController();
+  final passwordCtrl = TextEditingController();
+  final confirmCtrl = TextEditingController();
+  final userFocus = FocusNode();
+  Timer(const Duration(milliseconds: 100), () {
+    if (userFocus.canRequestFocus) {
+      userFocus.requestFocus();
+    }
+  });
+
+  String? usernameErr;
+  String? emailErr;
+  String? passwordErr;
+  String? confirmErr;
+  String? generalErr;
+  bool obscurePass = true;
+  bool obscureConfirm = true;
+  bool isSubmitting = false;
+  bool isCloseHovered = false;
+
+  final res = await gFFI.dialogManager.show<bool>((setState, close, context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    InputDecoration buildInputDecoration({
+      required String label,
+      required String hint,
+      required IconData icon,
+      String? errorText,
+      Widget? suffixIcon,
+    }) {
+      return InputDecoration(
+        labelText: label,
+        hintText: hint,
+        errorText: errorText,
+        prefixIcon: Icon(icon, size: 19),
+        suffixIcon: suffixIcon,
+        filled: true,
+        fillColor: isDark
+            ? const Color(0xFF1E293B).withOpacity(0.65)
+            : const Color(0xFFF8FAFC),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: const BorderSide(color: MyTheme.accent, width: 1.5),
+        ),
+      );
+    }
+
+    Future<void> onRegister() async {
+      if (isSubmitting) return;
+      final user = usernameCtrl.text.trim();
+      final mail = emailCtrl.text.trim();
+      final pwd = passwordCtrl.text;
+      final confirm = confirmCtrl.text;
+
+      String? uErr;
+      String? eErr;
+      String? pErr;
+      String? cErr;
+
+      if (user.length < 2 || user.length > 32) {
+        uErr = '用户名长度需为 2~32 位字符';
+      }
+      if (mail.isNotEmpty &&
+          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(mail)) {
+        eErr = '邮箱格式不正确（可留空）';
+      }
+      if (pwd.length < 4 || pwd.length > 32) {
+        pErr = '密码长度需为 4~32 位字符';
+      }
+      if (confirm != pwd) {
+        cErr = '两次输入的密码不一致';
+      }
+
+      if (uErr != null || eErr != null || pErr != null || cErr != null) {
+        setState(() {
+          usernameErr = uErr;
+          emailErr = eErr;
+          passwordErr = pErr;
+          confirmErr = cErr;
+          generalErr = null;
+        });
+        return;
+      }
+
+      setState(() {
+        usernameErr = null;
+        emailErr = null;
+        passwordErr = null;
+        confirmErr = null;
+        generalErr = null;
+        isSubmitting = true;
+      });
+
+      try {
+        final apiServer = (await bind.mainGetApiServer())
+            .trim()
+            .replaceAll(RegExp(r'/+$'), '');
+        if (apiServer.isEmpty || apiServer.contains('rustdesk.com')) {
+          setState(() {
+            generalErr = '未配置有效的运营站 API 服务器地址';
+            isSubmitting = false;
+          });
+          return;
+        }
+
+        final regUri = Uri.parse('$apiServer/api/admin/user/register');
+        final regResp = await http.HttpService().sendRequest(
+          regUri,
+          http.HttpMethod.post,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'username': user,
+            'email': mail,
+            'password': pwd,
+            'confirm_password': confirm,
+          }),
+        );
+
+        String? serverMsg;
+        int? code;
+        if (regResp.body.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(utf8.decode(regResp.bodyBytes));
+            if (decoded is Map) {
+              final rawCode = decoded['code'];
+              if (rawCode is int) {
+                code = rawCode;
+              } else if (rawCode != null) {
+                code = int.tryParse(rawCode.toString());
+              }
+              serverMsg =
+                  (decoded['message'] ?? decoded['error'] ?? '').toString();
+            }
+          } catch (_) {}
+        }
+
+        if (regResp.statusCode != 200 || (code != null && code != 0)) {
+          final friendly = _friendlyRegisterError(
+              serverMsg ?? 'HTTP ${regResp.statusCode}');
+          if (serverMsg != null &&
+              serverMsg.contains('RegisterSuccessWaitAdminConfirm')) {
+            showToast(friendly);
+            close(false);
+            return;
+          }
+          setState(() {
+            generalErr = friendly;
+            isSubmitting = false;
+          });
+          return;
+        }
+
+        // 注册成功后立即执行客户端设备绑定登录，拿到与当前设备 ID/UUID 关联的客户端 Token
+        try {
+          final loginResp = await gFFI.userModel.login(LoginRequest(
+            username: user,
+            password: pwd,
+            id: await bind.mainGetMyId(),
+            uuid: await bind.mainGetUuid(),
+            autoLogin: true,
+            type: HttpType.kAuthReqTypeAccount,
+          ));
+          if (loginResp.access_token != null &&
+              loginResp.access_token!.isNotEmpty) {
+            await bind.mainSetLocalOption(
+                key: 'access_token', value: loginResp.access_token!);
+            await bind.mainSetLocalOption(
+                key: 'user_info', value: jsonEncode(loginResp.user ?? {}));
+            showToast('账号注册成功，已自动登录');
+            close(true);
+            return;
+          }
+        } catch (_) {}
+
+        await bind.mainSetLocalOption(
+            key: 'user_info', value: jsonEncode({'name': user}));
+        showToast('注册成功，请登录');
+        close(false);
+        Future.delayed(
+          const Duration(milliseconds: 80),
+          () => loginDialog(),
+        );
+      } catch (e) {
+        setState(() {
+          generalErr = '注册请求异常: $e';
+          isSubmitting = false;
+        });
+      }
+    }
+
+    final title = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: MyTheme.accent.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.person_add_alt_1_rounded,
+                size: 18,
+                color: MyTheme.accent,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '注册 $appName 账号',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ).marginOnly(top: 16),
+        MouseRegion(
+          onEnter: (_) => setState(() => isCloseHovered = true),
+          onExit: (_) => setState(() => isCloseHovered = false),
+          child: InkWell(
+            onTap: () => close(false),
+            hoverColor: Colors.red,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: Icon(
+                Icons.close_rounded,
+                size: 21,
+                color: isCloseHovered
+                    ? Colors.white
+                    : Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.color
+                        ?.withOpacity(0.55),
+              ),
+            ),
+          ),
+        ).marginOnly(top: 12, right: 14),
+      ],
+    );
+
+    return CustomAlertDialog(
+      title: title,
+      titlePadding: const EdgeInsets.fromLTRB(24, 0, 0, 0),
+      contentBoxConstraints:
+          const BoxConstraints(minWidth: 380, maxWidth: 420),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 6),
+          Text(
+            '创建账号后即可解锁远程主控、同步云端设备地址簿',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: Theme.of(context).hintColor,
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: usernameCtrl,
+            focusNode: userFocus,
+            enabled: !isSubmitting,
+            onChanged: (_) {
+              if (usernameErr != null || generalErr != null) {
+                setState(() {
+                  usernameErr = null;
+                  generalErr = null;
+                });
+              }
+            },
+            decoration: buildInputDecoration(
+              label: '用户名',
+              hint: '2~32 位字母、数字或下划线',
+              icon: Icons.person_outline_rounded,
+              errorText: usernameErr,
+            ),
+          ).workaroundFreezeLinuxMint(),
+          const SizedBox(height: 12),
+          TextField(
+            controller: emailCtrl,
+            enabled: !isSubmitting,
+            onChanged: (_) {
+              if (emailErr != null || generalErr != null) {
+                setState(() {
+                  emailErr = null;
+                  generalErr = null;
+                });
+              }
+            },
+            decoration: buildInputDecoration(
+              label: '电子邮箱（选填）',
+              hint: 'name@example.com',
+              icon: Icons.alternate_email_rounded,
+              errorText: emailErr,
+            ),
+          ).workaroundFreezeLinuxMint(),
+          const SizedBox(height: 12),
+          TextField(
+            controller: passwordCtrl,
+            obscureText: obscurePass,
+            enabled: !isSubmitting,
+            onChanged: (_) {
+              if (passwordErr != null || generalErr != null) {
+                setState(() {
+                  passwordErr = null;
+                  generalErr = null;
+                });
+              }
+            },
+            decoration: buildInputDecoration(
+              label: '设置密码',
+              hint: '至少 4 位字符',
+              icon: Icons.lock_outline_rounded,
+              errorText: passwordErr,
+              suffixIcon: IconButton(
+                splashRadius: 16,
+                icon: Icon(
+                  obscurePass
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                ),
+                onPressed: () => setState(() => obscurePass = !obscurePass),
+              ),
+            ),
+          ).workaroundFreezeLinuxMint(),
+          const SizedBox(height: 12),
+          TextField(
+            controller: confirmCtrl,
+            obscureText: obscureConfirm,
+            enabled: !isSubmitting,
+            onSubmitted: (_) => onRegister(),
+            onChanged: (_) {
+              if (confirmErr != null || generalErr != null) {
+                setState(() {
+                  confirmErr = null;
+                  generalErr = null;
+                });
+              }
+            },
+            decoration: buildInputDecoration(
+              label: '确认密码',
+              hint: '再次输入登录密码',
+              icon: Icons.verified_user_outlined,
+              errorText: confirmErr,
+              suffixIcon: IconButton(
+                splashRadius: 16,
+                icon: Icon(
+                  obscureConfirm
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                ),
+                onPressed: () =>
+                    setState(() => obscureConfirm = !obscureConfirm),
+              ),
+            ),
+          ).workaroundFreezeLinuxMint(),
+          if (generalErr != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.red.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.red.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.error_outline_rounded,
+                      size: 16, color: Colors.redAccent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SelectableText(
+                      generalErr!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.redAccent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (isSubmitting) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(minHeight: 2.5),
+          ],
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 40,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: MyTheme.accent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: isSubmitting ? null : onRegister,
+              child: Text(
+                isSubmitting ? '正在创建账号...' : '立即注册并登录',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () {
+                      close(false);
+                      Future.delayed(
+                        const Duration(milliseconds: 80),
+                        () => loginDialog(),
+                      );
+                    },
+              child: const Text(
+                '已有账号？返回登录',
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
+          ),
+        ],
+      ),
+      onCancel: () => close(false),
+      onSubmit: isSubmitting ? null : onRegister,
+    );
+  });
+
+  if (res == true) {
+    await UserModel.updateOtherModels();
+  }
+  return res;
 }

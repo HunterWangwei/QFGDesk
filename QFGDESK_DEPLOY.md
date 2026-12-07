@@ -34,6 +34,8 @@
          - RUSTDESK_API_RUSTDESK_API_SERVER=http://你的服务器IP或域名:21114
          - ENCRYPTED_ONLY=1
          - MUST_LOGIN=Y
+         - RUSTDESK_API_APP_REGISTER=true
+         - RUSTDESK_API_APP_REGISTER_STATUS=1
          - RUSTDESK_API_JWT_KEY=请替换为一串32位随机复杂字符串
          - RUSTDESK_API_RUSTDESK_KEY_FILE=/data/id_ed25519.pub
          - LIMIT_SPEED=4

@@ -92,9 +92,9 @@ BEGIN
             VALUE "CompanyName", "QFGDesk" "\0"
             VALUE "FileDescription", "QFGDesk Remote Desktop" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "rustdesk" "\0"
+            VALUE "InternalName", "QFGDesk" "\0"
             VALUE "LegalCopyright", "Copyright © 2026 QFGDesk. All rights reserved." "\0"
-            VALUE "OriginalFilename", "rustdesk.exe" "\0"
+            VALUE "OriginalFilename", "QFGDesk.exe" "\0"
             VALUE "ProductName", "QFGDesk" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
