@@ -13,6 +13,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/page_body.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
+import 'package:flutter_hbb/desktop/widgets/qfg_updater.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -2877,7 +2878,78 @@ class _AboutState extends State<_About> {
                 ),
                 child: Column(
                   children: [
-                    infoRow(Icons.verified_outlined, '当前版本', 'v$version'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6.0),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Icon(Icons.verified_outlined,
+                                  size: 16, color: MyTheme.accent)
+                              .marginOnly(right: 10),
+                          SizedBox(
+                            width: 88,
+                            child: Text(
+                              '当前版本',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: mutedColor,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: SelectionArea(
+                              child: Text(
+                                'v$version',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (isWindows && !isWeb)
+                            Obx(() {
+                              final checking = QfgUpdater.isChecking.value;
+                              return SizedBox(
+                                height: 28,
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: const Color(0xFF0A70F5),
+                                    side: const BorderSide(
+                                        color: Color(0xFF0A70F5)),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 11),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  onPressed: checking
+                                      ? null
+                                      : () => QfgUpdater.checkForUpdate(
+                                          silentIfLatest: false),
+                                  icon: checking
+                                      ? const SizedBox(
+                                          width: 12,
+                                          height: 12,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 1.8),
+                                        )
+                                      : const Icon(Icons.refresh_rounded,
+                                          size: 14.5),
+                                  label: Text(
+                                    checking ? '检测中...' : '检测更新',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                        ],
+                      ),
+                    ),
                     Divider(height: 10, color: borderCol),
                     infoRow(Icons.calendar_today_outlined, '构建日期', buildDate),
                     Divider(height: 10, color: borderCol),

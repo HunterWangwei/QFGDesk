@@ -15,6 +15,8 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
+  void SetLockManualResize(bool lock) { lock_manual_resize_ = lock; }
+
  protected:
   // Win32Window:
   bool OnCreate() override;
@@ -36,6 +38,8 @@ class FlutterWindow : public Win32Window {
 
   // Number of force-redraw attempts made so far.
   UINT force_redraw_tries_ = 0;
+
+  bool lock_manual_resize_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

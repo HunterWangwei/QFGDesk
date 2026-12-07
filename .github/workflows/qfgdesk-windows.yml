@@ -29,7 +29,7 @@ env:
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "1.5.4"
+  VERSION: "1.6.0"
 
 jobs:
   verify-secrets:
@@ -241,6 +241,18 @@ jobs:
         uses: ./.github/actions/vcpkg-cache-save
         with:
           name: x86_64-pc-windows-msvc
+
+      - name: Sync release tag version into Cargo & Flutter manifests
+        shell: bash
+        run: |
+          raw_tag="${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}"
+          if [[ "$raw_tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            ver="${BASH_REMATCH[1]}"
+            echo "Syncing manifest version to $ver"
+            sed -i "0,/^version = \".*\"/s//version = \"$ver\"/" Cargo.toml
+            sed -i "0,/^version = \".*\"/s//version = \"$ver\"/" libs/portable/Cargo.toml
+            sed -i "s/^version: .*/version: ${ver}+73/" flutter/pubspec.yaml
+          fi
 
       - name: Build QFGDesk core & bundle drivers
         run: |

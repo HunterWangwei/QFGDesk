@@ -477,7 +477,26 @@ pub fn set_option(key: String, value: String) {
                 return;
             }
         }
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            if crate::platform::is_installed() {
+                if value == "Y" {
+                    if !crate::platform::is_self_service_running() {
+                        Config::set_option("stop-service".into(), "Y".into());
+                        return;
+                    }
+                    // Fall through to IPC update so running service pauses immediately without UAC.
+                } else if !crate::platform::is_self_service_running() {
+                    if crate::platform::install_service() {
+                        return;
+                    }
+                    return;
+                } else if !crate::check_process("--tray", true) {
+                    hbb_common::allow_err!(crate::run_me(vec!["--tray"]));
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
         {
             if crate::platform::is_installed() {
                 if value == "Y" {

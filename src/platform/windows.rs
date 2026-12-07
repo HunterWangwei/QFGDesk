@@ -1666,6 +1666,8 @@ fn get_after_install(
 }
 
 pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> ResultType<()> {
+    // Ensure background service starts automatically after full installation/upgrade.
+    Config::set_option("stop-service".into(), "".into());
     // MSI and EXE installations use different registry layouts, so MSI-to-EXE upgrades are not supported.
     let (installed_subkey, _, _, _) = get_install_info();
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
@@ -4358,6 +4360,38 @@ fn get_uninstall_amyuni_idd() -> String {
 #[inline]
 pub fn is_self_service_running() -> bool {
     is_service_running(&crate::get_app_name())
+}
+
+pub fn has_main_ui_window() -> bool {
+    unsafe {
+        let class_w = wide_string(FLUTTER_RUNNER_WIN32_WINDOW_CLASS);
+        let title_w = wide_string(&crate::get_app_name());
+        let hwnd = winapi::um::winuser::FindWindowW(class_w.as_ptr(), title_w.as_ptr());
+        !hwnd.is_null()
+    }
+}
+
+pub fn terminate_main_ui_window() {
+    unsafe {
+        let class_w = wide_string(FLUTTER_RUNNER_WIN32_WINDOW_CLASS);
+        let title_w = wide_string(&crate::get_app_name());
+        let hwnd = winapi::um::winuser::FindWindowW(class_w.as_ptr(), title_w.as_ptr());
+        if !hwnd.is_null() {
+            let mut pid: winapi::shared::minwindef::DWORD = 0;
+            winapi::um::winuser::GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid != 0 && pid != get_current_pid() {
+                let handle = winapi::um::processthreadsapi::OpenProcess(
+                    winapi::um::winnt::PROCESS_TERMINATE,
+                    0,
+                    pid,
+                );
+                if !handle.is_null() {
+                    winapi::um::processthreadsapi::TerminateProcess(handle, 0);
+                    winapi::um::handleapi::CloseHandle(handle);
+                }
+            }
+        }
+    }
 }
 
 pub fn is_service_running(service_name: &str) -> bool {

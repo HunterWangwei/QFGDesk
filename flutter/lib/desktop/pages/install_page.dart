@@ -42,14 +42,10 @@ class _InstallPageState extends State<InstallPage> {
 
   @override
   Widget build(BuildContext context) {
-    return DragToResizeArea(
-      resizeEdgeSize: stateGlobal.resizeEdgeSize.value,
-      enableResizeEdges: windowManagerEnableResizeEdges,
-      child: Container(
-        child: Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.background,
-            body: DesktopTab(controller: tabController)),
-      ),
+    return Container(
+      child: Scaffold(
+          backgroundColor: Theme.of(context).colorScheme.background,
+          body: DesktopTab(controller: tabController)),
     );
   }
 }
@@ -163,7 +159,10 @@ class _InstallPageBodyState extends State<_InstallPageBody>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(translate('Installation'),
+              Text(
+                  bind.mainIsInstalled()
+                      ? '安装 / 覆盖升级 ${bind.mainGetAppNameSync()} 完整版'
+                      : '安装 ${bind.mainGetAppNameSync()} 完整版',
                   style: Theme.of(context).textTheme.headlineMedium),
               Table(
                 columnWidths: const {
@@ -258,23 +257,10 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                   ),
                   Obx(
                     () => ElevatedButton.icon(
-                      icon: Icon(Icons.done_rounded, size: 16),
-                      label: Text(translate('Accept and Install')),
+                      icon: const Icon(Icons.done_rounded, size: 16),
+                      label: Text(bind.mainIsInstalled() ? '立即覆盖升级' : '立即安装完整版'),
                       onPressed: btnEnabled.value ? install : null,
                       style: buttonStyle,
-                    ),
-                  ),
-                  Offstage(
-                    offstage: bind.installShowRunWithoutInstall(),
-                    child: Obx(
-                      () => OutlinedButton.icon(
-                        icon: Icon(Icons.screen_share_outlined, size: 16),
-                        label: Text(translate('Run without install')),
-                        onPressed: btnEnabled.value
-                            ? () => bind.installRunWithoutInstall()
-                            : null,
-                        style: buttonStyle,
-                      ).marginOnly(left: 10),
                     ),
                   ),
                 ],

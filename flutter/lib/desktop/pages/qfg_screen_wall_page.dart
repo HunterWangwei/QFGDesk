@@ -225,20 +225,9 @@ class _QfgScreenWallPageState extends State<QfgScreenWallPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 顶部栏：xxx的屏幕墙 + 排序下拉 + 管理屏幕墙蓝按钮（1:1 还原截图 3）
+          // 顶部栏：右侧排序下拉 + 管理屏幕墙按钮
           Row(
             children: [
-              Obx(() {
-                final u = gFFI.userModel.displayNameOrUserName;
-                return Text(
-                  u.isEmpty ? '我的屏幕墙' : '$u 的屏幕墙',
-                  style: TextStyle(
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w700,
-                    color: titleCol,
-                  ),
-                );
-              }),
               const Spacer(),
               const Text('排序方式',
                   style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B))),
@@ -380,57 +369,7 @@ class _QfgScreenWallPageState extends State<QfgScreenWallPage> {
           ),
         ),
         const Spacer(),
-        // 底部四大应用场景展示卡片（还原截图 3 底部 4 张场景卡）
-        Row(
-          children: [
-            _scenarioCard(Icons.video_settings_rounded, '工作室矩阵与多机中控',
-                const [Color(0xFF0F295C), Color(0xFF1D4ED8)]),
-            const SizedBox(width: 12),
-            _scenarioCard(Icons.dns_rounded, '机房服务器与终端巡检',
-                const [Color(0xFF134E4A), Color(0xFF0D9488)]),
-            const SizedBox(width: 12),
-            _scenarioCard(Icons.school_rounded, '远程教学与办公集中查看',
-                const [Color(0xFF312E81), Color(0xFF4F46E5)]),
-            const SizedBox(width: 12),
-            _scenarioCard(Icons.support_agent_rounded, '跨区域技术支持与值守',
-                const [Color(0xFF1E293B), Color(0xFF0A70F5)]),
-          ],
-        ),
       ],
-    );
-  }
-
-  Widget _scenarioCard(IconData icon, String title, List<Color> gradient) {
-    return Expanded(
-      child: Container(
-        height: 92,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: gradient,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Icon(icon, color: Colors.white.withOpacity(0.85), size: 22),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

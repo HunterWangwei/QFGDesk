@@ -190,32 +190,22 @@ fn make_tray() -> hbb_common::ResultType<()> {
         if let Ok(event) = menu_channel.try_recv() {
             if let Some(quit_i) = &quit_i {
                 if event.id == quit_i.id() {
-                    /* failed in windows, seems no permission to check system process
-                    if !crate::check_process("--server", false) {
+                    #[cfg(windows)]
+                    {
+                        if let Ok(mut guard) = _tray_icon.lock() {
+                            if let Some(t) = guard.as_mut() {
+                                let _ = t.set_visible(false);
+                            }
+                        }
+                        crate::ipc::set_option("stop-service", "Y");
+                        crate::platform::windows::terminate_main_ui_window();
                         *control_flow = ControlFlow::Exit;
                         return;
                     }
-                    */
-                    // Remove the icon first: on success `uninstall_service()` ends
-                    // this process with `std::process::exit`, which skips the
-                    // destructor that would remove it, leaving a ghost icon behind.
-                    #[cfg(windows)]
-                    let _ = _tray_icon
-                        .lock()
-                        .unwrap()
-                        .as_mut()
-                        .map(|t| t.set_visible(false));
+                    #[cfg(not(windows))]
                     if !crate::platform::uninstall_service(false, false) {
                         *control_flow = ControlFlow::Exit;
                     }
-                    // Still alive, so stopping the service failed or was cancelled
-                    // in the UAC prompt. Show the icon again.
-                    #[cfg(windows)]
-                    let _ = _tray_icon
-                        .lock()
-                        .unwrap()
-                        .as_mut()
-                        .map(|t| t.set_visible(true));
                 } else if event.id == open_i.id() {
                     open_func();
                 }
@@ -256,6 +246,15 @@ fn make_tray() -> hbb_common::ResultType<()> {
                         .as_mut()
                         .map(|t| t.set_tooltip(Some(tooltip(count))));
                 }
+                Data::Close => {
+                    if let Ok(mut guard) = _tray_icon.lock() {
+                        if let Some(t) = guard.as_mut() {
+                            let _ = t.set_visible(false);
+                        }
+                    }
+                    *control_flow = ControlFlow::Exit;
+                    return;
+                }
                 _ => {}
             }
         }
@@ -284,15 +283,28 @@ async fn start_query_session_count(sender: std::sync::mpsc::Sender<Data>) {
                                     sender.send(Data::ControlledSessionCount(count)).ok();
                                 }
                             }
+                            Ok(Some(Data::Options(Some(opts)))) => {
+                                let stopped = opts.get("stop-service").map(|s| s == "Y").unwrap_or(false);
+                                if stopped && !crate::platform::windows::has_main_ui_window() {
+                                    sender.send(Data::Close).ok();
+                                    return;
+                                }
+                            }
                             _ => {}
                         }
                     }
 
                     _ = timer.tick() => {
                         c.send(&Data::ControlledSessionCount(0)).await.ok();
+                        c.send(&Data::Options(None)).await.ok();
                     }
                 }
             }
+        } else if !crate::platform::windows::has_main_ui_window()
+            && hbb_common::config::Config::get_option("stop-service") == "Y"
+        {
+            sender.send(Data::Close).ok();
+            return;
         }
         hbb_common::sleep(1.).await;
     }

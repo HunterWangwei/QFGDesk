@@ -286,11 +286,11 @@ fn main() -> Result<(), String> {
         }
         i += 1;
     }
-    let click_setup = args.is_empty() && arg_exe.to_lowercase().ends_with("install.exe");
     #[cfg(windows)]
     let quick_support = args.is_empty() && win::is_quick_support_exe(&arg_exe);
     #[cfg(not(windows))]
     let quick_support = false;
+    let click_setup = args.is_empty() && !quick_support;
 
     #[cfg(windows)]
     if args.first().is_some_and(|arg| arg == "--update") {

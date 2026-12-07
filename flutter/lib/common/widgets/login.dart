@@ -757,7 +757,7 @@ Future<bool?> _openLoginDialog() async {
     }
   }
 
-  Future.delayed(Duration.zero, fetchLoginOptions);
+  // WebAuth / OIDC login is disabled in QFGDesk native client.
 
   final res = await gFFI.dialogManager.show<bool>((setState, close, context) {
     username.addListener(() {
@@ -1021,7 +1021,6 @@ Future<bool?> _openLoginDialog() async {
                 ),
               ),
             ),
-          thirdAuthWidget(),
         ],
       ),
       onCancel: onDialogCancel,

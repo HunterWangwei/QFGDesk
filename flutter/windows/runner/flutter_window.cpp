@@ -177,13 +177,25 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  auto clamp_resize_hit = [this](LRESULT ht) -> LRESULT {
+    if (lock_manual_resize_ && ht >= HTLEFT && ht <= HTBOTTOMRIGHT) {
+      return HTCLIENT;
+    }
+    return ht;
+  };
+
+  if (lock_manual_resize_ && message == WM_SIZING && lparam != 0) {
+    GetWindowRect(hwnd, reinterpret_cast<RECT*>(lparam));
+    return TRUE;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
                                                       lparam);
     if (result) {
-      return *result;
+      return message == WM_NCHITTEST ? clamp_resize_hit(*result) : *result;
     }
   }
 
@@ -235,5 +247,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
   }
 
-  return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+  LRESULT base_res = Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+  return message == WM_NCHITTEST ? clamp_resize_hit(base_res) : base_res;
 }

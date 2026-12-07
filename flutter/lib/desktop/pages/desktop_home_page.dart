@@ -68,6 +68,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   final IDTextEditingController _remoteIdCtrl = IDTextEditingController();
   final TextEditingController _remoteFieldCtrl = TextEditingController();
   final FocusNode _remoteFocusNode = FocusNode();
+  final RxBool _remoteFocused = false.obs;
   final RxString _remoteRawInput = ''.obs;
   final AllPeersLoader _allPeersLoader = AllPeersLoader();
   Iterable<Peer> _autocompleteOpts = const [];
@@ -193,143 +194,35 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Container(
       color: bgCol,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(44, 14, 44, 24),
+        padding: const EdgeInsets.fromLTRB(44, 22, 44, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. 顶部五大场景快捷胶囊栏（对应 ToDesk 图1 顶部 5 个胶囊）
-            _buildTopCapsuleRow(context),
-            const SizedBox(height: 26),
-
-            // 2. 允许控制本设备 + 蓝色拨动开关 + 安全保护胶囊
+            // 1. 允许控制本设备 + 蓝色拨动开关 + 安全保护胶囊
             if (!bind.isOutgoingOnly()) ...[
               _buildAllowControlHeader(context, model),
-              const SizedBox(height: 14),
-              // 3. 左右双栏合一浅灰本机信息大卡片（设备代码 + 连接模式/临时密码）
+              const SizedBox(height: 16),
+              // 2. 左右双栏合一浅灰本机信息大卡片（设备代码 + 连接模式/临时密码）
               _buildLocalDeviceCard(context, model),
               const SizedBox(height: 12),
               _buildPasswordPolicyCheckRow(context, model),
-              const SizedBox(height: 28),
+              const SizedBox(height: 32),
             ],
 
-            // 4. 远程控制设备标题 + 实时绿色就绪提示
+            // 3. 远程控制设备标题 + 实时绿色就绪提示
             _buildRemoteSectionHeader(context),
             const SizedBox(height: 14),
 
-            // 5. 圆角胶囊远程设备代码输入框 + 大号蓝色圆角「连接」按钮
+            // 4. 等高圆角胶囊远程设备代码输入框 + 蓝色圆角胶囊「连接」按钮
             _buildRemoteInputAndButtonRow(context),
             const SizedBox(height: 14),
 
-            // 6. 五项连接模式单选按钮行
+            // 5. 五项连接模式单选按钮行
             _buildModeRadioRow(context),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
 
-            // 7. 底部状态与账号/能力横幅卡片
+            // 6. 底部状态与账号/能力横幅卡片
             _buildBottomBanner(context),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopCapsuleRow(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Obx(() {
-      final mode = _connectMode.value;
-      return Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        children: [
-          _topPill(
-            isDark: isDark,
-            active: mode == QfgConnectMode.remoteControl ||
-                mode == QfgConnectMode.viewOnly,
-            icon: Icons.desktop_windows_rounded,
-            label: '远程控制',
-            onTap: () => _connectMode.value = QfgConnectMode.remoteControl,
-          ),
-          _topPill(
-            isDark: isDark,
-            active: mode == QfgConnectMode.fileTransfer,
-            icon: Icons.folder_copy_outlined,
-            label: '互传文件',
-            onTap: () {
-              _connectMode.value = QfgConnectMode.fileTransfer;
-              _remoteFocusNode.requestFocus();
-            },
-          ),
-          _topPill(
-            isDark: isDark,
-            active: mode == QfgConnectMode.terminal,
-            icon: Icons.terminal_rounded,
-            label: '远程终端',
-            onTap: () {
-              _connectMode.value = QfgConnectMode.terminal;
-              _remoteFocusNode.requestFocus();
-            },
-          ),
-          _topPill(
-            isDark: isDark,
-            active: mode == QfgConnectMode.camera,
-            icon: Icons.videocam_outlined,
-            label: '远程摄像头',
-            onTap: () {
-              _connectMode.value = QfgConnectMode.camera;
-              _remoteFocusNode.requestFocus();
-            },
-          ),
-          _topPill(
-            isDark: isDark,
-            active: false,
-            icon: Icons.settings_outlined,
-            label: '快速设置',
-            onTap: () => DesktopTabPage.onAddSetting(
-                initialPage: SettingsTabKey.general),
-          ),
-        ],
-      );
-    });
-  }
-
-  Widget _topPill({
-    required bool isDark,
-    required bool active,
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    final bg = active
-        ? const Color(0xFF0A70F5)
-        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF2F6FC));
-    final fg = active
-        ? Colors.white
-        : (isDark ? const Color(0xFFCBD5E1) : const Color(0xFF27344B));
-    final iconCol = active ? Colors.white : const Color(0xFF0A70F5);
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(18),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        height: 35,
-        padding: const EdgeInsets.symmetric(horizontal: 17),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15.5, color: iconCol),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: fg,
-              ),
-            ),
           ],
         ),
       ),
@@ -484,15 +377,20 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                         valueListenable: model.serverId,
                         builder: (_, val, __) {
                           final rawId = val.text.trim();
-                          return Obx(() => SelectableText(
-                                _hideMyId.value
-                                    ? '*** *** ***'
-                                    : (rawId.isEmpty ? '正在获取...' : rawId),
-                                style: TextStyle(
-                                  fontSize: 27,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.6,
-                                  color: titleCol,
+                          return Obx(() => FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: SelectableText(
+                                  _hideMyId.value
+                                      ? '*** *** ***'
+                                      : (rawId.isEmpty ? '正在获取...' : rawId),
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 27,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.6,
+                                    color: titleCol,
+                                  ),
                                 ),
                               ));
                         },
@@ -545,6 +443,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               children: [
                 PopupMenuButton<String>(
                   tooltip: '切换受控验证模式',
+                  popUpAnimationStyle: AnimationStyle.noAnimation,
                   offset: const Offset(0, 28),
                   onSelected: (method) {
                     if (method == 'set_perm') {
@@ -780,12 +679,36 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
+  Widget _inputSuffixBtn({
+    required String tooltip,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+    double size = 18.5,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(15),
+        onTap: onTap,
+        child: SizedBox(
+          width: 30,
+          height: 30,
+          child: Center(
+            child: Icon(icon, size: size, color: color),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildRemoteInputAndButtonRow(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final inputBorderCol =
         isDark ? const Color(0xFF334155) : const Color(0xFFD9DFE8);
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
           child: RawAutocomplete<Peer>(
@@ -813,87 +736,104 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             },
             fieldViewBuilder: (ctx, fieldCtrl, focusNode, _) {
               updateTextAndPreserveSelection(fieldCtrl, _remoteIdCtrl.text);
-              return SizedBox(
-                height: 48,
-                child: TextField(
-                  controller: fieldCtrl,
-                  focusNode: focusNode,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  keyboardType: TextInputType.visiblePassword,
-                  inputFormatters: [IDTextInputFormatter()],
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.4,
-                    color: isDark ? Colors.white : const Color(0xFF1D2129),
-                  ),
-                  onChanged: (v) {
-                    _remoteIdCtrl.id = v;
-                    _remoteRawInput.value = _remoteIdCtrl.id;
-                  },
-                  onSubmitted: (_) => _onTriggerConnect(),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor:
-                        isDark ? const Color(0xFF162033) : Colors.white,
-                    hintText: '请输入远程设备代码 / 设备别名',
-                    hintStyle: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w400,
-                      color: Color(0xFFA8B0BD),
+              return Obx(() {
+                final focused = _remoteFocused.value;
+                final hasText = _remoteRawInput.value.isNotEmpty;
+                return Container(
+                  height: 46,
+                  padding: const EdgeInsets.only(left: 22, right: 10),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF162033) : Colors.white,
+                    borderRadius: BorderRadius.circular(23),
+                    border: Border.all(
+                      color: focused
+                          ? const Color(0xFF0A70F5)
+                          : inputBorderCol,
+                      width: focused ? 1.5 : 1.1,
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 13),
-                    suffixIcon: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_remoteRawInput.value.isNotEmpty)
-                          IconButton(
-                            splashRadius: 16,
-                            tooltip: '清空',
-                            icon: const Icon(Icons.clear_rounded,
-                                size: 17, color: Color(0xFF94A3B8)),
-                            onPressed: () {
-                              _remoteIdCtrl.id = '';
-                              fieldCtrl.clear();
-                              _remoteRawInput.value = '';
-                            },
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: fieldCtrl,
+                          focusNode: focusNode,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          keyboardType: TextInputType.visiblePassword,
+                          inputFormatters: [IDTextInputFormatter()],
+                          textAlignVertical: TextAlignVertical.center,
+                          strutStyle: const StrutStyle(
+                            fontSize: 16.5,
+                            height: 1.15,
+                            forceStrutHeight: true,
                           ),
-                        IconButton(
-                          splashRadius: 16,
-                          tooltip: '打开设备列表',
-                          icon: const Icon(Icons.star_border_rounded,
-                              size: 19, color: Color(0xFF86909C)),
-                          onPressed: () => qfgMainNavIndex.value = 1,
-                        ),
-                        IconButton(
-                          splashRadius: 16,
-                          tooltip: '最近连接记录',
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                              size: 20, color: Color(0xFF86909C)),
-                          onPressed: () {
-                            if (_allPeersLoader.needLoad) {
-                              _allPeersLoader.getAllPeers();
-                            }
-                            focusNode.requestFocus();
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            height: 1.15,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF1D2129),
+                          ),
+                          onChanged: (v) {
+                            _remoteIdCtrl.id = v;
+                            _remoteRawInput.value = _remoteIdCtrl.id;
+                          },
+                          onSubmitted: (_) => _onTriggerConnect(),
+                          decoration: const InputDecoration(
+                            isCollapsed: true,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                            hintText: '请输入远程设备代码 / 设备别名',
+                            hintStyle: TextStyle(
+                              fontSize: 14,
+                              height: 1.15,
+                              fontWeight: FontWeight.w400,
+                              color: Color(0xFFA8B0BD),
+                            ),
+                          ),
+                        ).workaroundFreezeLinuxMint(),
+                      ),
+                      if (hasText)
+                        _inputSuffixBtn(
+                          tooltip: '清空',
+                          icon: Icons.clear_rounded,
+                          size: 16.5,
+                          color: const Color(0xFF94A3B8),
+                          onTap: () {
+                            _remoteIdCtrl.id = '';
+                            fieldCtrl.clear();
+                            _remoteRawInput.value = '';
                           },
                         ),
-                        const SizedBox(width: 6),
-                      ],
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide(color: inputBorderCol, width: 1.1),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: const BorderSide(
-                          color: Color(0xFF0A70F5), width: 1.5),
-                    ),
+                      _inputSuffixBtn(
+                        tooltip: '打开设备列表',
+                        icon: Icons.star_border_rounded,
+                        size: 18.5,
+                        color: const Color(0xFF86909C),
+                        onTap: () => qfgMainNavIndex.value = 1,
+                      ),
+                      _inputSuffixBtn(
+                        tooltip: '最近连接记录',
+                        icon: Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: const Color(0xFF86909C),
+                        onTap: () {
+                          if (_allPeersLoader.needLoad) {
+                            _allPeersLoader.getAllPeers();
+                          }
+                          focusNode.requestFocus();
+                        },
+                      ),
+                    ],
                   ),
-                ).workaroundFreezeLinuxMint(),
-              );
+                );
+              });
             },
             onSelected: (peer) {
               setState(() {
@@ -928,31 +868,35 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             },
           ),
         ),
-        const SizedBox(width: 18),
-        // 大号圆角蓝色「连接」胶囊按钮（空输入时浅天蓝 #8ABCF9，有输入时亮蓝 #0A70F5，1:1 还原截图）
+        const SizedBox(width: 16),
+        // 与输入框严格等高（46px）且相同胶囊圆角（23px）的「连接」按钮
         Obx(() {
           final hasId = _remoteRawInput.value.trim().isNotEmpty;
-          return SizedBox(
-            width: 140,
-            height: 46,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: hasId
-                    ? const Color(0xFF0A70F5)
-                    : const Color(0xFF8ABCF9),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              onPressed: _onTriggerConnect,
-              child: const Text(
-                '连接',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.0,
+          return Material(
+            color:
+                hasId ? const Color(0xFF0A70F5) : const Color(0xFF8ABCF9),
+            borderRadius: BorderRadius.circular(23),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(23),
+              onTap: _onTriggerConnect,
+              child: Container(
+                width: 138,
+                height: 46,
+                alignment: Alignment.center,
+                child: const Text(
+                  '连接',
+                  strutStyle: StrutStyle(
+                    fontSize: 15.5,
+                    height: 1.0,
+                    forceStrutHeight: true,
+                  ),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15.5,
+                    height: 1.0,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.2,
+                  ),
                 ),
               ),
             ),
@@ -1186,6 +1130,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    _remoteFocusNode.addListener(() {
+      _remoteFocused.value = _remoteFocusNode.hasFocus;
+    });
+    // 启动软件后默认自动开启后台远程服务
+    if (!bind.isIncomingOnly() && !bind.isOutgoingOnly()) {
+      Future.microtask(() async {
+        if (await mainGetBoolOption(kOptionStopService)) {
+          await start_service(true);
+          svcStopped.value = false;
+        }
+      });
+    }
     _allPeersLoader.init(setState);
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       await gFFI.serverModel.fetchID();

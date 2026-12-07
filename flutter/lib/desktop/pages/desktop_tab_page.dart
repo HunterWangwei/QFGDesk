@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/qfg_device_list_page.dart';
 import 'package:flutter_hbb/desktop/pages/qfg_screen_wall_page.dart';
+import 'package:flutter_hbb/desktop/widgets/qfg_updater.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -50,10 +53,12 @@ class DesktopTabPage extends StatefulWidget {
   }
 }
 
-class _DesktopTabPageState extends State<DesktopTabPage> {
+class _DesktopTabPageState extends State<DesktopTabPage> with WindowListener {
   final tabController = DesktopTabController(tabType: DesktopTabType.main);
-  final RxString _appVersion = '1.5.4'.obs;
+  final RxString _appVersion = '1.6.0'.obs;
   final RxString _sceneMode = '通用场景'.obs;
+  final GlobalKey _sceneBtnKey = GlobalKey();
+  bool _closeDialogShowing = false;
 
   _DesktopTabPageState() {
     RemoteCountState.init();
@@ -83,15 +88,290 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
   @override
   void initState() {
     super.initState();
+    windowManager.addListener(this);
     bind.mainGetVersion().then((v) {
       if (v.isNotEmpty) _appVersion.value = v;
     });
+    if (!bind.isIncomingOnly()) {
+      QfgUpdater.autoCheckOnStartup();
+    }
   }
 
   @override
   void dispose() {
+    windowManager.removeListener(this);
     Get.delete<DesktopTabController>();
     super.dispose();
+  }
+
+  @override
+  void onWindowFocus() {
+    stateGlobal.isFocused.value = true;
+  }
+
+  @override
+  void onWindowBlur() {
+    stateGlobal.isFocused.value = false;
+  }
+
+  @override
+  void onWindowMinimize() {
+    stateGlobal.setMinimized(true);
+    if (!isLinux) {
+      stateGlobal.setMaximized(false);
+    }
+    super.onWindowMinimize();
+  }
+
+  @override
+  void onWindowMaximize() {
+    stateGlobal.setMinimized(false);
+    stateGlobal.setMaximized(true);
+    saveWindowPosition(WindowType.Main);
+    super.onWindowMaximize();
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    stateGlobal.setMinimized(false);
+    stateGlobal.setMaximized(false);
+    saveWindowPosition(WindowType.Main);
+    super.onWindowUnmaximize();
+  }
+
+  @override
+  void onWindowMoved() {
+    saveWindowPosition(WindowType.Main);
+    super.onWindowMoved();
+  }
+
+  @override
+  void onWindowResized() {
+    saveWindowPosition(WindowType.Main);
+    super.onWindowResized();
+  }
+
+  @override
+  void onWindowClose() async {
+    if (bind.isIncomingOnly()) {
+      await bind.mainOnMainWindowClose();
+      await windowManager.setPreventClose(false);
+      await windowManager.close();
+      return;
+    }
+    _showCloseConfirmDialog();
+  }
+
+  void _showCloseConfirmDialog() {
+    if (_closeDialogShowing) return;
+    _closeDialogShowing = true;
+    final appName = bind.mainGetAppNameSync();
+    int closeChoice = 0; // 0: 最小化到托盘, 1: 直接退出并停止服务
+
+    gFFI.dialogManager.show((setState, close, ctx) {
+      final isDark = Theme.of(ctx).brightness == Brightness.dark;
+
+      void dismiss() {
+        _closeDialogShowing = false;
+        close();
+      }
+
+      Future<void> confirmAction() async {
+        dismiss();
+        await saveWindowPosition(WindowType.Main, flush: true);
+        if (closeChoice == 0) {
+          await bind.mainOnMainWindowClose();
+          await windowManager.hide();
+        } else {
+          await start_service(false);
+          await rustDeskWinManager.closeAllSubWindows();
+          await windowManager.setPreventClose(false);
+          exit(0);
+        }
+      }
+
+      Widget optionTile({
+        required int value,
+        required IconData icon,
+        required String title,
+        required String subtitle,
+      }) {
+        final selected = closeChoice == value;
+        final borderCol = selected
+            ? const Color(0xFF0A70F5)
+            : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0));
+        final bgCol = selected
+            ? (isDark
+                ? const Color(0xFF0A70F5).withOpacity(0.16)
+                : const Color(0xFFF0F6FF))
+            : (isDark ? const Color(0xFF162033) : const Color(0xFFF8FAFC));
+
+        return InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => closeChoice = value),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: bgCol,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: borderCol, width: selected ? 1.5 : 1.0),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected
+                          ? const Color(0xFF0A70F5)
+                          : const Color(0xFF94A3B8),
+                      width: selected ? 5 : 1.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Icon(
+                  icon,
+                  size: 20,
+                  color: selected
+                      ? const Color(0xFF0A70F5)
+                      : (isDark
+                          ? const Color(0xFF94A3B8)
+                          : const Color(0xFF64748B)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF1D2129),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark
+                              ? const Color(0xFF94A3B8)
+                              : const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return CustomAlertDialog(
+        title: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('关闭 $appName',
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            IconButton(
+              splashRadius: 16,
+              icon: const Icon(Icons.close_rounded, size: 20),
+              onPressed: dismiss,
+            ),
+          ],
+        ),
+        contentBoxConstraints:
+            const BoxConstraints(minWidth: 400, maxWidth: 440),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            optionTile(
+              value: 0,
+              icon: Icons.inbox_rounded,
+              title: '最小化到系统托盘',
+              subtitle: '隐藏主窗口至右下角托盘，保持后台远程服务运行',
+            ),
+            const SizedBox(height: 10),
+            optionTile(
+              value: 1,
+              icon: Icons.power_settings_new_rounded,
+              title: '直接退出软件',
+              subtitle: '退出客户端并停止后台远程服务',
+            ),
+          ],
+        ),
+        actions: [
+          dialogButton('取消', onPressed: dismiss, isOutline: true),
+          dialogButton('确定', onPressed: confirmAction),
+        ],
+        onCancel: dismiss,
+        onSubmit: confirmAction,
+      );
+    }).whenComplete(() {
+      _closeDialogShowing = false;
+    });
+  }
+
+  Future<void> _openSceneMenuInstant(BuildContext context) async {
+    final RenderBox? btnBox =
+        _sceneBtnKey.currentContext?.findRenderObject() as RenderBox?;
+    final RenderBox? overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (btnBox == null || overlay == null) return;
+    final Offset topLeft =
+        btnBox.localToGlobal(Offset.zero, ancestor: overlay);
+    final Offset bottomRight = btnBox.localToGlobal(
+        btnBox.size.bottomRight(Offset.zero),
+        ancestor: overlay);
+    final RelativeRect position = RelativeRect.fromRect(
+      Rect.fromPoints(
+          Offset(topLeft.dx, bottomRight.dy + 4),
+          Offset(bottomRight.dx, bottomRight.dy + 4)),
+      Offset.zero & overlay.size,
+    );
+
+    final selected = await showMenu<String>(
+      context: context,
+      position: position,
+      popUpAnimationStyle: AnimationStyle.noAnimation,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      elevation: 6,
+      items: const [
+        PopupMenuItem(
+          value: 'office',
+          height: 38,
+          child: Text('通用场景（均衡 · 30 FPS）', style: TextStyle(fontSize: 13)),
+        ),
+        PopupMenuItem(
+          value: 'hd60',
+          height: 38,
+          child: Text('高清设计（高清 · 60 FPS）', style: TextStyle(fontSize: 13)),
+        ),
+        PopupMenuItem(
+          value: 'uhd120',
+          height: 38,
+          child:
+              Text('超清电竞（原画 · 最高 120 FPS）', style: TextStyle(fontSize: 13)),
+        ),
+      ],
+    );
+    if (selected == 'office') {
+      _applyScenePreset('通用场景', '30', 'balanced');
+    } else if (selected == 'hd60') {
+      _applyScenePreset('高清流畅 (60帧)', '60', 'good');
+    } else if (selected == 'uhd120') {
+      _applyScenePreset('原画电竞 (120帧)', '120', 'best');
+    }
   }
 
   void _applyScenePreset(String label, String fps, String quality) {
@@ -350,7 +630,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                 const SizedBox(height: 12),
                 // 双操作白色圆角胶囊按钮 (切换/个人中心 或 登录/注册)
                 Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 18),
+                  margin: const EdgeInsets.symmetric(horizontal: 14),
                   height: 30,
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF1E293B) : Colors.white,
@@ -439,10 +719,10 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
           if (!bind.isDisableSettings())
             _buildNavItem(context, 3, Icons.settings_outlined, '高级设置'),
           const Spacer(),
-          // 未安装系统服务时的深蓝便捷安装横幅（替代广告位）
+          // 未安装或旧版本系统服务时的深蓝便捷升级横幅
           if (isWindows &&
               !bind.isDisableInstallation() &&
-              !bind.mainIsInstalled())
+              (!bind.mainIsInstalled() || bind.mainIsInstalledLowerVersion()))
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: InkWell(
@@ -479,7 +759,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '部署系统服务',
+                              '升级完整版服务',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
@@ -488,7 +768,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                             ),
                             SizedBox(height: 1),
                             Text(
-                              '开启开机自启无人值守',
+                              '同步更新后台守护服务',
                               style: TextStyle(
                                 color: Color(0xFFBFDBFE),
                                 fontSize: 10.5,
@@ -502,24 +782,41 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                 ),
               ),
             ),
-          // 左下角品牌标识（对应 ToDesk 左下角 Logo 位）
+          // 左下角品牌标识（光学垂直居中对齐菜单轴线）
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                loadIcon(22),
-                const SizedBox(width: 8),
-                Text(
-                  appName,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.3,
-                    color: isDark ? Colors.white : const Color(0xFF0A70F5),
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
+            child: SizedBox(
+              height: 26,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: Center(child: loadIcon(22)),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Transform.translate(
+                    offset: const Offset(0, -0.5),
+                    child: Text(
+                      appName,
+                      strutStyle: const StrutStyle(
+                        fontSize: 17,
+                        height: 1.0,
+                        forceStrutHeight: true,
+                      ),
+                      style: TextStyle(
+                        fontSize: 17,
+                        height: 1.0,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3,
+                        color: isDark ? Colors.white : const Color(0xFF0A70F5),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -541,7 +838,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
           isDark ? const Color(0xFF94A3B8) : const Color(0xFF4E5969);
 
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: () {
@@ -549,23 +846,36 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
           },
           child: Container(
             height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: active ? activeBg : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Icon(
-                  icon,
-                  size: 18,
-                  color: active ? activeColor : inactiveColor,
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: Center(
+                    child: Icon(
+                      icon,
+                      size: 18,
+                      color: active ? activeColor : inactiveColor,
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 11),
+                const SizedBox(width: 10),
                 Text(
                   label,
+                  strutStyle: const StrutStyle(
+                    fontSize: 13.5,
+                    height: 1.15,
+                    forceStrutHeight: true,
+                  ),
                   style: TextStyle(
                     fontSize: 13.5,
+                    height: 1.15,
                     fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                     color: active ? activeColor : inactiveColor,
                   ),
@@ -587,7 +897,37 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
       color: isDark ? const Color(0xFF0F172A) : Colors.white,
       child: Row(
         children: [
-          // 左侧场景下拉 + 可拖拽空白区
+          // 左侧场景下拉（移出双击手势竞争区，点击 0 延迟瞬开）
+          const SizedBox(width: 38),
+          Obx(() => qfgMainNavIndex.value == 0
+              ? InkWell(
+                  key: _sceneBtnKey,
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () => _openSceneMenuInstant(context),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _sceneMode.value,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color:
+                                isDark ? Colors.white : const Color(0xFF1D2129),
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(Icons.keyboard_arrow_down_rounded,
+                            size: 18, color: iconCol),
+                      ],
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink()),
+          // 顶部可拖拽及双击最大化空白区
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -599,65 +939,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
                   windowManager.maximize();
                 }
               },
-              child: Row(
-                children: [
-                  const SizedBox(width: 24),
-                  Obx(() => qfgMainNavIndex.value == 0
-                      ? PopupMenuButton<String>(
-                          tooltip: '切换画质与帧率场景',
-                          offset: const Offset(0, 34),
-                          onSelected: (val) {
-                            if (val == 'office') {
-                              _applyScenePreset('通用场景', '30', 'balanced');
-                            } else if (val == 'hd60') {
-                              _applyScenePreset('高清流畅 (60帧)', '60', 'good');
-                            } else if (val == 'uhd120') {
-                              _applyScenePreset('原画电竞 (120帧)', '120', 'best');
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'office',
-                              child: Text('通用场景（均衡 · 30 FPS）',
-                                  style: TextStyle(fontSize: 13)),
-                            ),
-                            PopupMenuItem(
-                              value: 'hd60',
-                              child: Text('高清设计（高清 · 60 FPS）',
-                                  style: TextStyle(fontSize: 13)),
-                            ),
-                            PopupMenuItem(
-                              value: 'uhd120',
-                              child: Text('超清电竞（原画 · 最高 120 FPS）',
-                                  style: TextStyle(fontSize: 13)),
-                            ),
-                          ],
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 6),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _sceneMode.value,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark
-                                        ? Colors.white
-                                        : const Color(0xFF1D2129),
-                                  ),
-                                ),
-                                const SizedBox(width: 3),
-                                Icon(Icons.keyboard_arrow_down_rounded,
-                                    size: 18, color: iconCol),
-                              ],
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink()),
-                ],
-              ),
+              child: const SizedBox(height: 44),
             ),
           ),
           // 快速上手浅蓝胶囊按钮
@@ -719,6 +1001,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
           ),
           PopupMenuButton<String>(
             tooltip: '更多菜单',
+            popUpAnimationStyle: AnimationStyle.noAnimation,
             offset: const Offset(0, 36),
             icon: Icon(Icons.menu_rounded, size: 18, color: iconCol),
             splashRadius: 16,
@@ -781,7 +1064,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
               icon: Icons.close_rounded,
               color: iconCol,
               isClose: true,
-              onTap: () => windowManager.close(),
+              onTap: _showCloseConfirmDialog,
             ),
           ],
         ],
@@ -890,14 +1173,6 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
       ),
     );
 
-    return isMacOS || kUseCompatibleUiMode
-        ? shell
-        : Obx(
-            () => DragToResizeArea(
-              resizeEdgeSize: stateGlobal.resizeEdgeSize.value,
-              enableResizeEdges: windowManagerEnableResizeEdges,
-              child: shell,
-            ),
-          );
+    return shell;
   }
 }
