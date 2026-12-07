@@ -30,16 +30,16 @@ import '../../common/widgets/login.dart';
 
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
-const double _kCardFixedWidth = 540;
-const double _kCardLeftMargin = 15;
-const double _kContentHMargin = 15;
+const double _kCardFixedWidth = 660;
+const double _kCardLeftMargin = 28;
+const double _kContentHMargin = 18;
 const double _kContentHSubMargin = _kContentHMargin + 33;
 const double _kCheckBoxLeftMargin = 10;
 const double _kRadioLeftMargin = 10;
-const double _kListViewBottomMargin = 15;
-const double _kTitleFontSize = 20;
-const double _kContentFontSize = 15;
-const Color _accentColor = MyTheme.accent;
+const double _kListViewBottomMargin = 20;
+const double _kTitleFontSize = 16.5;
+const double _kContentFontSize = 14;
+const Color _accentColor = Color(0xFF0A70F5);
 const String _kSettingPageControllerTag = 'settingPageController';
 const String _kSettingPageTabKeyTag = 'settingPageTabKey';
 
@@ -89,10 +89,37 @@ class DesktopSettingPage extends StatefulWidget {
   State<DesktopSettingPage> createState() =>
       _DesktopSettingPageState(initialTabkey);
 
+  static void switch2pageInstant(SettingsTabKey page) {
+    try {
+      int index = tabKeys.indexOf(page);
+      if (index == -1) return;
+      if (Get.isRegistered<PageController>(tag: _kSettingPageControllerTag) &&
+          Get.isRegistered<Rx<SettingsTabKey>>(tag: _kSettingPageTabKeyTag)) {
+        PageController controller =
+            Get.find<PageController>(tag: _kSettingPageControllerTag);
+        Rx<SettingsTabKey> selected =
+            Get.find<Rx<SettingsTabKey>>(tag: _kSettingPageTabKeyTag);
+        selected.value = page;
+        if (controller.hasClients) {
+          controller.jumpToPage(index);
+        }
+      }
+    } catch (e) {
+      debugPrintStack(label: '$e');
+    }
+  }
+
   static void switch2page(SettingsTabKey page) {
     try {
       int index = tabKeys.indexOf(page);
       if (index == -1) {
+        return;
+      }
+      if (!bind.isIncomingOnly()) {
+        qfgMainNavIndex.value = 3;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          switch2pageInstant(page);
+        });
         return;
       }
       if (Get.isRegistered<PageController>(tag: _kSettingPageControllerTag) &&
@@ -273,29 +300,139 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     });
   }
 
+  String _zhTabLabel(SettingsTabKey key) {
+    switch (key) {
+      case SettingsTabKey.general:
+        return '基本设置';
+      case SettingsTabKey.display:
+        return '显示与帧率';
+      case SettingsTabKey.safety:
+        return '安全设置';
+      case SettingsTabKey.network:
+        return '网络设置';
+      case SettingsTabKey.account:
+        return '账号中心';
+      case SettingsTabKey.printer:
+        return '打印设置';
+      case SettingsTabKey.about:
+        return '关于软件';
+    }
+  }
+
+  Widget _buildHorizontalTabBar(BuildContext context, List<_TabInfo> tabs) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(28, 6, 28, 0),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF0F2F7),
+            width: 1,
+          ),
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: tabs.map((tab) {
+            return Obx(() {
+              final selected = tab.key == selectedTab.value;
+              return Padding(
+                padding: const EdgeInsets.only(right: 28),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () {
+                    if (selectedTab.value != tab.key) {
+                      final idx = DesktopSettingPage.tabKeys.indexOf(tab.key);
+                      if (idx != -1 && controller.hasClients) {
+                        controller.jumpToPage(idx);
+                      }
+                      selectedTab.value = tab.key;
+                    }
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 10, horizontal: 2),
+                        child: Text(
+                          _zhTabLabel(tab.key),
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w400,
+                            color: selected
+                                ? (isDark
+                                    ? Colors.white
+                                    : const Color(0xFF1D2129))
+                                : (isDark
+                                    ? const Color(0xFF94A3B8)
+                                    : const Color(0xFF64748B)),
+                          ),
+                        ),
+                      ),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        height: 2.5,
+                        width: selected ? 26 : 0,
+                        decoration: BoxDecoration(
+                          color: _accentColor,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            });
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVerticalBlock({required List<Widget> children}) {
+    return Obx(() {
+      final videoConnBlock =
+          _canBeBlocked.value && stateGlobal.videoConnCount > 0;
+      return Stack(children: [
+        buildRemoteBlock(
+          block: _block,
+          mask: false,
+          use: canBeBlocked,
+          child: preventMouseKeyBuilder(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+            block: videoConnBlock,
+          ),
+        ),
+        if (videoConnBlock)
+          Container(
+            color: Colors.black.withOpacity(0.5),
+          )
+      ]);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.background,
-      body: _buildBlock(
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      body: _buildVerticalBlock(
         children: <Widget>[
-          SizedBox(
-            width: _kTabWidth,
-            child: Column(
-              children: [
-                _header(context),
-                Flexible(child: _listView(tabs: _settingTabs())),
-              ],
-            ),
-          ),
-          const VerticalDivider(width: 1),
+          _buildHorizontalTabBar(context, _settingTabs()),
           Expanded(
             child: Container(
-              color: Theme.of(context).scaffoldBackgroundColor,
+              color: isDark ? const Color(0xFF0F172A) : Colors.white,
               child: PageView(
                 controller: controller,
-                physics: NeverScrollableScrollPhysics(),
+                physics: const NeverScrollableScrollPhysics(),
                 children: _children(),
               ),
             ),
@@ -404,8 +541,11 @@ class _General extends StatefulWidget {
 }
 
 class _GeneralState extends State<_General> {
-  final RxBool serviceStop =
-      isWeb ? RxBool(false) : Get.find<RxBool>(tag: 'stop-service');
+  late final RxBool serviceStop = isWeb
+      ? RxBool(false)
+      : (Get.isRegistered<RxBool>(tag: 'stop-service')
+          ? Get.find<RxBool>(tag: 'stop-service')
+          : Get.put<RxBool>(RxBool(false), tag: 'stop-service'));
   RxBool serviceBtnEnabled = true.obs;
   final GlobalKey _minToolbarOptionKey = GlobalKey();
 
@@ -2809,13 +2949,28 @@ Widget _Card(
     {required String title,
     required List<Widget> children,
     List<Widget>? title_suffix}) {
-  return Row(
-    children: [
-      Flexible(
-        child: SizedBox(
-          width: _kCardFixedWidth,
-          child: Card(
+  return Builder(builder: (context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Row(
+      children: [
+        Flexible(
+          child: Container(
+            width: _kCardFixedWidth,
+            margin: const EdgeInsets.only(
+                left: _kCardLeftMargin, right: 24, top: 14),
+            padding: const EdgeInsets.only(top: 6, bottom: 14),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF162033) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF28354C)
+                    : const Color(0xFFE8ECF3),
+                width: 1,
+              ),
+            ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
@@ -2823,22 +2978,29 @@ Widget _Card(
                         child: Text(
                       translate(title),
                       textAlign: TextAlign.start,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: _kTitleFontSize,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            isDark ? Colors.white : const Color(0xFF1D2129),
                       ),
                     )),
                     ...?title_suffix
                   ],
-                ).marginOnly(left: _kContentHMargin, top: 10, bottom: 10),
+                ).marginOnly(
+                    left: _kContentHMargin,
+                    right: _kContentHMargin,
+                    top: 10,
+                    bottom: 8),
                 ...children
                     .map((e) => e.marginOnly(top: 4, right: _kContentHMargin)),
               ],
-            ).marginOnly(bottom: 10),
-          ).marginOnly(left: _kCardLeftMargin, top: 15),
+            ),
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  });
 }
 
 // ignore: non_constant_identifier_names
