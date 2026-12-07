@@ -18,7 +18,7 @@ const APP_METADATA: &[u8] = &[];
 const APP_METADATA_CONFIG: &str = "meta.toml";
 const META_LINE_PREFIX_TIMESTAMP: &str = "timestamp = ";
 const META_LINE_PREFIX_FILE: &str = "file = ";
-const APP_PREFIX: &str = "rustdesk";
+const APP_PREFIX: &str = "qfgdesk";
 #[cfg(windows)]
 const VERIFIED_UPDATE_FILE_PREFIX: &str = "rustdesk-verified-";
 const APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";
@@ -29,12 +29,15 @@ const SET_FOREGROUND_WINDOW_ENV_KEY: &str = "SET_FOREGROUND_WINDOW";
 // custom client gets its own directory instead of sharing RustDesk's. Falls back to
 // APP_PREFIX when no package is injected, which keeps stock builds unchanged.
 fn app_dir_name(exe: &str) -> String {
-    Path::new(&exe.replace('\\', "/"))
+    let stem = Path::new(&exe.replace('\\', "/"))
         .file_stem()
         .and_then(|stem| stem.to_str())
         .map(|stem| stem.trim().to_lowercase())
-        .filter(|stem| !stem.is_empty())
-        .unwrap_or_else(|| APP_PREFIX.to_owned())
+        .filter(|stem| !stem.is_empty());
+    match stem.as_deref() {
+        None | Some("rustdesk") => APP_PREFIX.to_owned(),
+        Some(custom) => custom.to_owned(),
+    }
 }
 
 fn is_timestamp_matches(dir: &Path, ts: &mut u64) -> bool {

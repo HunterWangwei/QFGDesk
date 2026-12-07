@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
+import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
@@ -178,11 +179,132 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  buildRightPane(BuildContext context) {
+  Widget _buildQfgLoginGate(BuildContext context) {
+    final isOutgoingOnly = bind.isOutgoingOnly();
+    final appName = bind.mainGetAppNameSync();
+    final customRegUrl = bind.mainGetBuildinOption(key: 'register-url').trim();
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
-      child: ConnectionPage(),
+      child: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Card(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(
+                        color: Theme.of(context).dividerColor.withOpacity(0.25),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 28, vertical: 32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: MyTheme.accent.withOpacity(0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.verified_user_outlined,
+                              size: 34,
+                              color: MyTheme.accent,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Text(
+                            '登录 $appName 账号',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            '请先登录已授权的账号后再发起远程控制连接\n（本机作为被控端接收远程协助无需登录）',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Theme.of(context).hintColor,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 40,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: MyTheme.accent,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                              onPressed: () => loginDialog(),
+                              icon: const Icon(Icons.login, size: 18),
+                              label: Text(translate('Login')),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextButton(
+                            onPressed: () async {
+                              String targetUrl = customRegUrl;
+                              if (targetUrl.isEmpty) {
+                                final api =
+                                    (await bind.mainGetApiServer()).trim();
+                                if (api.isNotEmpty &&
+                                    !api.contains('rustdesk.com')) {
+                                  targetUrl =
+                                      '${api.replaceAll(RegExp(r'/+$'), '')}/_admin/';
+                                }
+                              }
+                              if (targetUrl.isNotEmpty) {
+                                final uri = Uri.tryParse(targetUrl);
+                                if (uri != null) {
+                                  await launchUrl(uri,
+                                      mode: LaunchMode.externalApplication);
+                                  return;
+                                }
+                              }
+                              loginDialog();
+                            },
+                            child: const Text('还没有账号？前往注册 / 管理后台'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (!isOutgoingOnly) const Divider(height: 1),
+          if (!isOutgoingOnly) const OnlineStatusWidget(),
+        ],
+      ),
     );
+  }
+
+  buildRightPane(BuildContext context) {
+    return Obx(() {
+      if (gFFI.userModel.userName.value.isEmpty) {
+        return _buildQfgLoginGate(context);
+      }
+      return Container(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: ConnectionPage(),
+      );
+    });
   }
 
   buildIDBoard(BuildContext context) {

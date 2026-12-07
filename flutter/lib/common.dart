@@ -29,6 +29,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
 import '../consts.dart';
+import 'common/widgets/login.dart';
 import 'common/widgets/overlay.dart';
 import 'mobile/pages/file_manager_page.dart';
 import 'mobile/pages/remote_page.dart';
@@ -2611,6 +2612,14 @@ connect(BuildContext context, String id,
     bool? isSharedPassword,
     String loginMethod = ''}) async {
   if (id == '') return;
+  if (isDesktop &&
+      desktopType == DesktopType.main &&
+      gFFI.userModel.userName.value.isEmpty &&
+      bind.mainGetLocalOption(key: 'access_token').isEmpty) {
+    showToast('请先登录账号后再发起远程控制');
+    await loginDialog();
+    if (gFFI.userModel.userName.value.isEmpty) return;
+  }
   if (!isDesktop || desktopType == DesktopType.main) {
     try {
       if (Get.isRegistered<IDTextEditingController>()) {

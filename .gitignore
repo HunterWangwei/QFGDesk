@@ -61,3 +61,6 @@ flutter/web/
 # Local git worktrees
 .worktrees/
 flutter/*.sh
+!flutter/assets/*.png
+!flutter/assets/*.svg
+!qfgdesk_logo.png

@@ -107,4 +107,13 @@ fn main() {
         build_android_ifaddrs();
     }
     println!("cargo:rerun-if-changed=build.rs");
+    for env_key in [
+        "RENDEZVOUS_SERVER",
+        "RELAY_SERVER",
+        "RS_PUB_KEY",
+        "API_SERVER",
+        "REGISTER_URL",
+    ] {
+        println!("cargo:rerun-if-env-changed={}", env_key);
+    }
 }

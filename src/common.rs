@@ -128,7 +128,62 @@ pub fn init_sodium() {
     }
 }
 
+pub fn apply_qfgdesk_config() {
+    if let Ok(mut app_name) = hbb_common::config::APP_NAME.write() {
+        *app_name = "QFGDesk".to_owned();
+    }
+    if let Ok(mut builtin) = hbb_common::config::BUILTIN_SETTINGS.write() {
+        // 隐藏“网络 -> ID/中继服务器”设置入口，保留本地代理与 WebSocket 设置
+        builtin.insert("hide-server-settings".to_owned(), "Y".to_owned());
+        // 隐藏主界面左侧“Powered by RustDesk”外链
+        builtin.insert("hide-powered-by-me".to_owned(), "Y".to_owned());
+        // 允许 HTTPS API 使用 21114 端口而不被自动裁剪
+        builtin.insert("allow-https-21114".to_owned(), "Y".to_owned());
+        if let Some(reg_url) = option_env!("REGISTER_URL") {
+            let reg_url = reg_url.trim();
+            if !reg_url.is_empty() {
+                builtin.insert("register-url".to_owned(), reg_url.to_owned());
+            }
+        }
+    }
+    if let Some(id_srv) = option_env!("RENDEZVOUS_SERVER") {
+        let id_srv = id_srv.trim();
+        if !id_srv.is_empty() {
+            if let Ok(mut prod_srv) = hbb_common::config::PROD_RENDEZVOUS_SERVER.write() {
+                *prod_srv = id_srv.to_owned();
+            }
+        }
+    }
+    if let Ok(mut overwrite) = hbb_common::config::OVERWRITE_SETTINGS.write() {
+        if let Some(id_srv) = option_env!("RENDEZVOUS_SERVER") {
+            let id_srv = id_srv.trim();
+            if !id_srv.is_empty() {
+                overwrite.insert("custom-rendezvous-server".to_owned(), id_srv.to_owned());
+            }
+        }
+        if let Some(relay_srv) = option_env!("RELAY_SERVER") {
+            let relay_srv = relay_srv.trim();
+            if !relay_srv.is_empty() {
+                overwrite.insert("relay-server".to_owned(), relay_srv.to_owned());
+            }
+        }
+        if let Some(pub_key) = option_env!("RS_PUB_KEY") {
+            let pub_key = pub_key.trim();
+            if !pub_key.is_empty() {
+                overwrite.insert("key".to_owned(), pub_key.to_owned());
+            }
+        }
+        if let Some(api_srv) = option_env!("API_SERVER") {
+            let api_srv = api_srv.trim().trim_end_matches('/');
+            if !api_srv.is_empty() {
+                overwrite.insert("api-server".to_owned(), api_srv.to_owned());
+            }
+        }
+    }
+}
+
 pub fn global_init() -> bool {
+    apply_qfgdesk_config();
     init_sodium();
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();
@@ -1260,6 +1315,12 @@ pub fn is_setup(name: &str) -> bool {
 }
 
 pub fn get_custom_rendezvous_server(custom: String) -> String {
+    if let Some(id_srv) = option_env!("RENDEZVOUS_SERVER") {
+        let id_srv = id_srv.trim();
+        if !id_srv.is_empty() {
+            return id_srv.to_owned();
+        }
+    }
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
         if !lic.host.is_empty() {
@@ -1294,6 +1355,12 @@ pub fn get_api_server(api: String, custom: String) -> String {
 }
 
 fn get_api_server_(api: String, custom: String) -> String {
+    if let Some(env_api) = option_env!("API_SERVER") {
+        let env_api = env_api.trim().trim_end_matches('/');
+        if !env_api.is_empty() {
+            return env_api.to_owned();
+        }
+    }
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
         if !lic.api.is_empty() {
@@ -2165,6 +2232,12 @@ pub fn decode64<T: AsRef<[u8]>>(input: T) -> Result<Vec<u8>, base64::DecodeError
 }
 
 pub async fn get_key(sync: bool) -> String {
+    if let Some(pub_key) = option_env!("RS_PUB_KEY") {
+        let pub_key = pub_key.trim();
+        if !pub_key.is_empty() {
+            return pub_key.to_owned();
+        }
+    }
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
         if !lic.key.is_empty() {
@@ -2516,6 +2589,7 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    apply_qfgdesk_config();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2684,6 +2758,7 @@ pub fn read_custom_client(config: &str) {
                 .insert(k, v.to_owned());
         };
     }
+    apply_qfgdesk_config();
 }
 
 #[inline]
