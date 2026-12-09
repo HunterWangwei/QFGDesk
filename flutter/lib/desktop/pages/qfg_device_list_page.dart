@@ -26,13 +26,17 @@ class QfgDeviceListPage extends StatefulWidget {
 class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
   final TextEditingController _searchCtrl = TextEditingController();
   final RxString _searchQuery = ''.obs;
+  final RxBool _expandLan = true.obs;
   final RxBool _expandRecent = false.obs;
   final RxBool _expandMyDevices = true.obs;
   final RxBool _showLocalPwd = false.obs;
+  final RxBool _scanningLan = false.obs;
+  final RxString _localLanIp = ''.obs;
 
   /// null 代表当前选中「本设备」，非空代表选中的远端 Peer
   final Rxn<Peer> _selectedPeer = Rxn<Peer>();
   final RxList<Peer> _recentPeers = <Peer>[].obs;
+  final RxList<Peer> _lanPeers = <Peer>[].obs;
 
   String get _localHostname {
     try {
@@ -43,14 +47,84 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
     }
   }
 
+  void _onLanModelChanged() {
+    if (!mounted) return;
+    _lanPeers.assignAll(gFFI.lanPeersModel.peers);
+    final sel = _selectedPeer.value;
+    if (sel != null) {
+      final updated =
+          _lanPeers.firstWhereOrNull((p) => p.id == sel.id);
+      if (updated != null) {
+        _selectedPeer.value = updated;
+      }
+    }
+  }
+
+  Future<void> _refreshLocalLanIp() async {
+    if (isWeb) return;
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+        includeLinkLocal: false,
+      );
+      String? primary;
+      String? fallback;
+      for (final iface in interfaces) {
+        final lower = iface.name.toLowerCase();
+        final isVirtual = lower.contains('vethernet') ||
+            lower.contains('wsl') ||
+            lower.contains('vmware') ||
+            lower.contains('virtualbox') ||
+            lower.contains('vbox') ||
+            lower.contains('loopback') ||
+            lower.contains('docker');
+        for (final addr in iface.addresses) {
+          final ip = addr.address;
+          if (ip.startsWith('127.') || ip.startsWith('169.254.')) continue;
+          if (!isVirtual &&
+              (ip.startsWith('192.168.') ||
+                  ip.startsWith('10.') ||
+                  RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(ip))) {
+            primary ??= ip;
+          }
+          fallback ??= ip;
+        }
+      }
+      _localLanIp.value = primary ?? fallback ?? '';
+    } catch (_) {}
+  }
+
+  Future<void> _scanLanDevices({bool showTip = false}) async {
+    if (isWeb || _scanningLan.value) return;
+    _scanningLan.value = true;
+    try {
+      await bind.mainLoadLanPeers();
+      await bind.mainDiscover();
+      if (showTip) {
+        showToast('正在扫描同一局域网内的在线设备...');
+      }
+      await Future.delayed(const Duration(milliseconds: 1200));
+      _lanPeers.assignAll(gFFI.lanPeersModel.peers);
+    } catch (_) {
+    } finally {
+      _scanningLan.value = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    gFFI.lanPeersModel.addListener(_onLanModelChanged);
+    _lanPeers.assignAll(gFFI.lanPeersModel.peers);
+    _refreshLocalLanIp();
     _reloadLists();
+    _scanLanDevices();
   }
 
   @override
   void dispose() {
+    gFFI.lanPeersModel.removeListener(_onLanModelChanged);
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -183,9 +257,12 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
     final appName = bind.mainGetAppNameSync();
     final id = model.serverId.text.trim();
     final pwd = model.serverPasswd.text.trim();
+    final lanIp = _localLanIp.value.trim();
+    final lanLine = lanIp.isNotEmpty ? '局域网直连 IP：$lanIp（免服务端）\n' : '';
     final text = '【$appName 远程协助邀请】\n'
         '设备名称：$_localHostname\n'
         '设备代码：$id\n'
+        '$lanLine'
         '临时密码：$pwd';
     Clipboard.setData(ClipboardData(text: text));
     showToast('已复制邀请信息，可直接粘贴发送给协助方');
@@ -287,12 +364,13 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
               ),
               const SizedBox(width: 8),
               Tooltip(
-                message: '刷新同步设备列表',
+                message: '刷新云端与局域网设备列表',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(6),
                   onTap: () {
+                    _refreshLocalLanIp();
                     _reloadLists();
-                    showToast('正在同步最新设备状态...');
+                    _scanLanDevices(showTip: true);
                   },
                   child: Padding(
                     padding: const EdgeInsets.all(5),
@@ -323,16 +401,71 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
         ),
         Expanded(
           child: Obx(() {
+            final lanPeers = _lanPeers.where(_peerMatches).toList();
             final abPeers =
                 gFFI.abModel.currentAbPeers.where(_peerMatches).toList();
             final recPeers = _recentPeers.where(_peerMatches).toList();
             final showLocal = _matchesSearch(_localHostname) ||
-                _matchesSearch(serverModel.serverId.text);
+                _matchesSearch(serverModel.serverId.text) ||
+                _matchesSearch(_localLanIp.value);
             final myTotal = abPeers.length + (showLocal ? 1 : 0);
 
             return ListView(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               children: [
+                // 分组 0：局域网设备（免服务端 / 免登录自动发现）
+                _groupHeader(
+                  expanded: _expandLan.value,
+                  title: '局域网设备 (${lanPeers.length})',
+                  onTap: () => _expandLan.value = !_expandLan.value,
+                  trailing: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _scanLanDevices(showTip: true),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.radar_rounded,
+                            size: 13.5,
+                            color: _scanningLan.value
+                                ? const Color(0xFF94A3B8)
+                                : const Color(0xFF0A70F5),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            _scanningLan.value ? '扫描中' : '扫描',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: _scanningLan.value
+                                  ? const Color(0xFF94A3B8)
+                                  : const Color(0xFF0A70F5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (_expandLan.value) ...[
+                  if (lanPeers.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(26, 4, 12, 10),
+                      child: Text(
+                        _scanningLan.value
+                            ? '正在搜索同一网段主机...'
+                            : '暂未发现同网段其他主机（也可在主页直输 IP 远控）',
+                        style: TextStyle(fontSize: 11.5, color: muted),
+                      ),
+                    )
+                  else
+                    ...lanPeers
+                        .map((p) => _buildPeerListTile(context, p, isLan: true)),
+                ],
+                const SizedBox(height: 4),
                 // 分组 1：最近连接
                 _groupHeader(
                   expanded: _expandRecent.value,
@@ -407,6 +540,7 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
     required bool expanded,
     required String title,
     required VoidCallback onTap,
+    Widget? trailing,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return InkWell(
@@ -426,14 +560,17 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
                   : const Color(0xFF4E5969),
             ),
             const SizedBox(width: 4),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: isDark ? Colors.white : const Color(0xFF1D2129),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? Colors.white : const Color(0xFF1D2129),
+                ),
               ),
             ),
+            if (trailing != null) trailing,
           ],
         ),
       ),
@@ -509,7 +646,8 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
     });
   }
 
-  Widget _buildPeerListTile(BuildContext context, Peer peer) {
+  Widget _buildPeerListTile(BuildContext context, Peer peer,
+      {bool isLan = false}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final title = peer.alias.isNotEmpty
         ? peer.alias
@@ -523,7 +661,7 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
         onDoubleTap: () => connect(context, peer.id),
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: selected
                 ? (isDark
@@ -546,25 +684,60 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
               ),
               const SizedBox(width: 9),
               Icon(
-                Icons.desktop_windows_rounded,
-                size: 19,
+                isLan ? Icons.lan_rounded : Icons.desktop_windows_rounded,
+                size: 18,
                 color: peer.online
                     ? const Color(0xFF0A70F5)
                     : const Color(0xFF64748B),
               ),
               const SizedBox(width: 9),
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: isDark ? Colors.white : const Color(0xFF1D2129),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w400,
+                        color: isDark ? Colors.white : const Color(0xFF1D2129),
+                      ),
+                    ),
+                    if (isLan && peer.id != title)
+                      Text(
+                        peer.id,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF86909C),
+                        ),
+                      ),
+                  ],
                 ),
               ),
+              if (isLan)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF0E7490).withOpacity(0.25)
+                        : const Color(0xFFE0F2FE),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    '内网',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0284C7),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -697,6 +870,51 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
             ),
           ),
           Divider(height: 1, color: dividerCol),
+          // 局域网直连 IP 行
+          Obx(() {
+            final lanIp = _localLanIp.value;
+            if (lanIp.isEmpty) return const SizedBox.shrink();
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('局域网直连 IP（免服务端）',
+                          style: TextStyle(fontSize: 13.5, color: labelCol)),
+                      Row(
+                        children: [
+                          SelectableText(
+                            lanIp,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0A70F5),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(4),
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: lanIp));
+                              showToast('已复制局域网直连 IP: $lanIp');
+                            },
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.content_copy_rounded,
+                                  size: 16, color: Color(0xFF0A70F5)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: dividerCol),
+              ],
+            );
+          }),
           // 临时密码行
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 15),
@@ -936,8 +1154,22 @@ class _QfgDeviceListPageState extends State<QfgDeviceListPage> {
           ),
           const SizedBox(height: 22),
           Divider(height: 1, color: dividerCol),
-          _kvRow('设备代码', peer.id, titleCol, labelCol, copyable: true),
+          _kvRow(
+            peer.id.contains('.') || peer.id.contains(':')
+                ? '局域网直连 IP'
+                : '设备代码',
+            peer.id,
+            titleCol,
+            labelCol,
+            copyable: true,
+          ),
           Divider(height: 1, color: dividerCol),
+          if ((peer.id.contains('.') || peer.id.contains(':')) &&
+              peer.note.isNotEmpty &&
+              peer.note != peer.id) ...[
+            _kvRow('设备代码', peer.note, titleCol, labelCol, copyable: true),
+            Divider(height: 1, color: dividerCol),
+          ],
           if (peer.hostname.isNotEmpty) ...[
             _kvRow('主机名称', peer.hostname, titleCol, labelCol),
             Divider(height: 1, color: dividerCol),

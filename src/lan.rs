@@ -40,6 +40,10 @@ pub(super) fn start_listening() -> ResultType<()> {
                                 "enable-lan-discovery",
                                 &Config::get_option("enable-lan-discovery"),
                             )
+                            && !config::option2bool(
+                                "stop-service",
+                                &Config::get_option("stop-service"),
+                            )
                         {
                             let id = Config::get_id();
                             if p.id == id {
@@ -86,7 +90,7 @@ pub async fn discover() -> ResultType<()> {
 pub fn send_wol(id: String) {
     let interfaces = default_net::get_interfaces();
     for peer in &config::LanPeers::load().peers {
-        if peer.id == id {
+        if peer.id == id || peer.ip_mac.contains_key(&id) {
             for (_, mac) in peer.ip_mac.iter() {
                 if let Ok(mac_addr) = mac.parse() {
                     for interface in &interfaces {
@@ -210,9 +214,25 @@ fn send_query() -> ResultType<Vec<UdpSocket>> {
     };
     msg_out.set_peer_discovery(peer);
     let out = msg_out.write_to_bytes()?;
-    let maddr = SocketAddr::from(([255, 255, 255, 255], get_broadcast_port()));
+    let port = get_broadcast_port();
+    let mut bcast_targets = vec![SocketAddr::from(([255, 255, 255, 255], port))];
+    #[cfg(not(any(target_os = "ios")))]
+    for interface in default_net::get_interfaces() {
+        for ipv4 in &interface.ipv4 {
+            if !ipv4.addr.is_loopback() && !ipv4.addr.is_unspecified() {
+                let subnet_bcast =
+                    Ipv4Addr::from(u32::from(ipv4.addr) | !u32::from(ipv4.netmask));
+                let target = SocketAddr::from((subnet_bcast, port));
+                if !bcast_targets.contains(&target) {
+                    bcast_targets.push(target);
+                }
+            }
+        }
+    }
     for socket in &sockets {
-        allow_err!(socket.send_to(&out, maddr));
+        for target in &bcast_targets {
+            allow_err!(socket.send_to(&out, *target));
+        }
     }
     log::info!("discover ping sent");
     Ok(sockets)
@@ -241,6 +261,9 @@ fn wait_response(
                     Some(rendezvous_message::Union::PeerDiscovery(p)) => {
                         last_recv_time = Instant::now();
                         if p.cmd == "pong" {
+                            if addr.ip().is_loopback() {
+                                continue;
+                            }
                             if !crate::common::is_valid_untrusted_peer_id(&p.id) {
                                 log::warn!(
                                     "Ignoring LAN discovery response from {} with invalid peer id",

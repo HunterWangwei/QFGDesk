@@ -2582,6 +2582,16 @@ connectMainDesktop(String id,
 /// If [isFileTransfer], starts a session only for file transfer.
 /// If [isViewCamera], starts a session only for view camera.
 /// If [isTcpTunneling], starts a session only for tcp tunneling.
+bool isLanOrDirectPeerTarget(String rawId) {
+  final t = rawId.replaceAll(' ', '').trim();
+  if (t.isEmpty) return false;
+  if (t.contains('.') || t.contains(':')) {
+    return true;
+  }
+  return gFFI.lanPeersModel.peers
+      .any((p) => p.online && (p.id == t || p.note == t));
+}
+
 /// If [isRDP], starts a session only for rdp.
 connect(BuildContext context, String id,
     {bool isFileTransfer = false,
@@ -2597,9 +2607,10 @@ connect(BuildContext context, String id,
   if (id == '') return;
   if (isDesktop &&
       desktopType == DesktopType.main &&
+      !isLanOrDirectPeerTarget(id) &&
       gFFI.userModel.userName.value.isEmpty &&
       bind.mainGetLocalOption(key: 'access_token').isEmpty) {
-    showToast('请先登录账号后再发起远程控制');
+    showToast('公网设备代码连接需先登录账号（局域网可直接输入 IP 或在设备列表扫描免登直连）');
     await loginDialog();
     if (gFFI.userModel.userName.value.isEmpty) return;
   }

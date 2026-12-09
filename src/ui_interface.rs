@@ -888,8 +888,22 @@ pub fn get_lan_peers() -> Vec<HashMap<&'static str, String>> {
         .peers
         .iter()
         .map(|peer| {
+            let best_ip = peer
+                .ip_mac
+                .keys()
+                .find(|ip| !ip.contains(':') && !ip.starts_with("127."))
+                .or_else(|| peer.ip_mac.keys().next())
+                .cloned()
+                .unwrap_or_default();
+            let connect_id = if !best_ip.is_empty() {
+                best_ip
+            } else {
+                peer.id.clone()
+            };
             HashMap::<&str, String>::from_iter([
-                ("id", peer.id.clone()),
+                ("id", connect_id),
+                ("note", peer.id.clone()),
+                ("online", if peer.online { "1" } else { "" }.to_owned()),
                 ("username", peer.username.clone()),
                 ("hostname", peer.hostname.clone()),
                 ("platform", peer.platform.clone()),
@@ -901,7 +915,7 @@ pub fn get_lan_peers() -> Vec<HashMap<&'static str, String>> {
 #[inline]
 pub fn remove_discovered(id: String) {
     let mut peers = config::LanPeers::load().peers;
-    peers.retain(|x| x.id != id);
+    peers.retain(|x| x.id != id && !x.ip_mac.contains_key(&id));
     config::LanPeers::store(&peers);
 }
 

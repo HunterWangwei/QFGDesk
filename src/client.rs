@@ -466,6 +466,30 @@ impl Client {
             ));
         }
 
+        // Offline / serverless LAN fast-path: if the target 9-digit ID was discovered on the local LAN,
+        // probe direct LAN TCP first so LAN sessions work even when hbbs/hbbr is completely offline.
+        if !interface.is_force_relay() {
+            let lan_ip = config::LanPeers::load()
+                .peers
+                .into_iter()
+                .find(|p| p.online && p.id == peer)
+                .and_then(|p| {
+                    p.ip_mac
+                        .keys()
+                        .find(|ip| !ip.contains(':') && !ip.starts_with("127."))
+                        .or_else(|| p.ip_mac.keys().next())
+                        .cloned()
+                });
+            if let Some(ip) = lan_ip {
+                if let Ok(stream) =
+                    connect_tcp_local(check_port(&ip, RELAY_PORT + 1), None, 800).await
+                {
+                    log::info!("Connected to LAN peer {} directly via {}", peer, ip);
+                    return Ok(((stream, true, None, None, "TCP"), (0, "".to_owned()), false));
+                }
+            }
+        }
+
         let other_server = interface.get_lch().read().unwrap().other_server.clone();
         let (peer, other_server, key, token) = if let Some((a, b, c)) = other_server.as_ref() {
             (a.as_ref(), b.as_ref(), c.as_ref(), "")

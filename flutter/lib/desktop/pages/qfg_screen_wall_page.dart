@@ -70,13 +70,15 @@ class _QfgScreenWallPageState extends State<QfgScreenWallPage> {
   }
 
   Future<void> _showAddWallDeviceDialog() async {
-    if (gFFI.userModel.userName.value.isEmpty) {
-      showToast('请先登录账号后再使用屏幕墙功能');
-      loginDialog();
-      return;
+    if (!isWeb) {
+      bind.mainLoadLanPeers();
+      bind.mainDiscover();
     }
-
-    List<Peer> candidates = [...gFFI.abModel.currentAbPeers];
+    List<Peer> candidates = [
+      ...gFFI.lanPeersModel.peers,
+      ...gFFI.abModel.currentAbPeers
+          .where((p) => !gFFI.lanPeersModel.peers.any((lp) => lp.id == p.id)),
+    ];
     try {
       bind.mainLoadRecentPeers();
       final loadStr = await bind.mainLoadRecentPeersForAb(filter: '[]');
@@ -136,7 +138,7 @@ class _QfgScreenWallPageState extends State<QfgScreenWallPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('手动输入设备代码添加：',
+            const Text('手动输入设备代码或局域网 IP 添加（支持免服务端内网直连）：',
                 style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B))),
             const SizedBox(height: 8),
             Row(
@@ -146,7 +148,7 @@ class _QfgScreenWallPageState extends State<QfgScreenWallPage> {
                   child: TextField(
                     controller: idCtrl,
                     decoration: const InputDecoration(
-                      hintText: '远程设备代码',
+                      hintText: '设备代码 或 局域网 IP',
                       isDense: true,
                     ),
                   ).workaroundFreezeLinuxMint(),

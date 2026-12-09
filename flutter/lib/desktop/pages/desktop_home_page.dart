@@ -70,6 +70,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   final FocusNode _remoteFocusNode = FocusNode();
   final RxBool _remoteFocused = false.obs;
   final RxString _remoteRawInput = ''.obs;
+  final RxString _localLanIp = ''.obs;
+  int _lanIpTick = 0;
   final AllPeersLoader _allPeersLoader = AllPeersLoader();
   Iterable<Peer> _autocompleteOpts = const [];
 
@@ -104,13 +106,61 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     } catch (_) {}
   }
 
+  Future<void> _refreshLocalLanIp() async {
+    if (isWeb) return;
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+        includeLinkLocal: false,
+      );
+      String? primary;
+      String? fallback;
+      for (final iface in interfaces) {
+        final lower = iface.name.toLowerCase();
+        final isVirtual = lower.contains('vethernet') ||
+            lower.contains('wsl') ||
+            lower.contains('vmware') ||
+            lower.contains('virtualbox') ||
+            lower.contains('vbox') ||
+            lower.contains('loopback') ||
+            lower.contains('docker');
+        for (final addr in iface.addresses) {
+          final ip = addr.address;
+          if (ip.startsWith('127.') || ip.startsWith('169.254.')) continue;
+          if (!isVirtual &&
+              (ip.startsWith('192.168.') ||
+                  ip.startsWith('10.') ||
+                  RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(ip))) {
+            primary ??= ip;
+          }
+          fallback ??= ip;
+        }
+      }
+      _localLanIp.value = primary ?? fallback ?? '';
+    } catch (_) {}
+  }
+
+  bool _isLanOrDirectTarget(String target) {
+    final t = target.trim();
+    if (t.isEmpty) return false;
+    if (t.contains('.') || t.contains(':')) {
+      return true;
+    }
+    return gFFI.lanPeersModel.peers
+        .any((p) => p.online && (p.id == t || p.note == t));
+  }
+
   void _copyInvitation(ServerModel model) {
     final id = model.serverId.text.trim();
     final pwd = model.serverPasswd.text.trim();
+    final lanIp = _localLanIp.value.trim();
     final appName = bind.mainGetAppNameSync();
+    final lanLine = lanIp.isNotEmpty ? '局域网直连 IP：$lanIp（免服务端）\n' : '';
     final text = '【$appName 远程协助邀请】\n'
         '设备名称：$_localHostname\n'
         '设备代码：$id\n'
+        '$lanLine'
         '临时密码：$pwd';
     Clipboard.setData(ClipboardData(text: text));
     showToast('已复制本机远程协助邀请信息');
@@ -120,12 +170,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     final targetId = _remoteIdCtrl.id.trim();
     if (targetId.isEmpty) {
       _remoteFocusNode.requestFocus();
-      showToast('请输入远程设备代码');
+      showToast('请输入远程设备代码或局域网 IP');
       return;
     }
-    if (gFFI.userModel.userName.value.isEmpty &&
+    final isLanDirect = _isLanOrDirectTarget(targetId);
+    if (!isLanDirect &&
+        gFFI.userModel.userName.value.isEmpty &&
         bind.mainGetLocalOption(key: 'access_token').isEmpty) {
-      showToast('请先登录账号后再发起远程控制');
+      showToast('公网设备代码连接需先登录账号（局域网可直接输入对方 IP 免登连接）');
       final ok = await loginDialog();
       if (ok != true || gFFI.userModel.userName.value.isEmpty) {
         return;
@@ -366,6 +418,49 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                         style: TextStyle(fontSize: 13, color: subCol),
                       ),
                     ),
+                    Obx(() {
+                      final ip = _localLanIp.value;
+                      if (ip.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Tooltip(
+                          message: '点击复制本机局域网 IP（同局域网免服务端直接输入此 IP 即可远控）',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: ip));
+                              showToast('已复制本机局域网直连 IP: $ip');
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? const Color(0xFF0A70F5).withOpacity(0.2)
+                                    : const Color(0xFFE6F0FF),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.lan_outlined,
+                                      size: 11.5, color: Color(0xFF0A70F5)),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    ip,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF0A70F5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -637,24 +732,34 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         Obx(() {
           final stopped = svcStopped.value;
           final status = stateGlobal.svcStatus.value;
+          final lanIp = _localLanIp.value;
           final isReady = !stopped && status == SvcStatus.ready;
           final isConnecting = !stopped && status == SvcStatus.connecting;
+          final lanReadyOffline = !stopped && !isReady && lanIp.isNotEmpty;
 
           final color = isReady
               ? const Color(0xFF16A34A)
-              : (isConnecting
-                  ? const Color(0xFFD97706)
-                  : const Color(0xFFDC2626));
+              : (lanReadyOffline
+                  ? const Color(0xFF0A70F5)
+                  : (isConnecting
+                      ? const Color(0xFFD97706)
+                      : const Color(0xFFDC2626)));
           final icon = isReady
               ? Icons.check_circle_rounded
-              : (isConnecting
-                  ? Icons.sync_rounded
-                  : Icons.error_rounded);
+              : (lanReadyOffline
+                  ? Icons.lan_rounded
+                  : (isConnecting
+                      ? Icons.sync_rounded
+                      : Icons.error_rounded));
           final text = isReady
-              ? '已准备好连接 (端到端加密已启用)'
+              ? '已准备好连接 (端到端加密 · 支持设备代码与局域网 IP 直连)'
               : (stopped
                   ? '本机受控服务已关闭'
-                  : (isConnecting ? '正在连接加密信令节点...' : '网络未就绪，请检查服务器连通性'));
+                  : (lanReadyOffline
+                      ? '局域网免服务端直连已就绪 (输内网 IP 或在设备列表扫描即可远控)'
+                      : (isConnecting
+                          ? '正在连接加密信令节点...'
+                          : '网络未就绪，请检查服务器或局域网连接')));
 
           return Row(
             mainAxisSize: MainAxisSize.min,
@@ -718,14 +823,20 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               if (_allPeersLoader.needLoad) {
                 _allPeersLoader.getAllPeers();
               }
+              final mergedPeers = <Peer>[
+                ...gFFI.lanPeersModel.peers,
+                ..._allPeersLoader.peers.where(
+                    (p) => !gFFI.lanPeersModel.peers.any((lp) => lp.id == p.id)),
+              ];
               final query = textEditingValue.text.replaceAll(' ', '').trim();
               if (query.isEmpty) {
-                _autocompleteOpts = _allPeersLoader.peers.take(8).toList();
+                _autocompleteOpts = mergedPeers.take(8).toList();
               } else {
                 final q = query.toLowerCase();
-                _autocompleteOpts = _allPeersLoader.peers
+                _autocompleteOpts = mergedPeers
                     .where((peer) =>
                         peer.id.toLowerCase().contains(q) ||
+                        peer.note.toLowerCase().contains(q) ||
                         peer.alias.toLowerCase().contains(q) ||
                         peer.hostname.toLowerCase().contains(q) ||
                         peer.username.toLowerCase().contains(q))
@@ -789,7 +900,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
                             contentPadding: EdgeInsets.zero,
-                            hintText: '请输入远程设备代码 / 设备别名',
+                            hintText: '请输入远程设备代码 / 局域网 IP (支持免服务端直连)',
                             hintStyle: TextStyle(
                               fontSize: 14,
                               height: 1.15,
@@ -826,6 +937,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                         onTap: () {
                           if (_allPeersLoader.needLoad) {
                             _allPeersLoader.getAllPeers();
+                          }
+                          if (!isWeb) {
+                            bind.mainLoadLanPeers();
+                            bind.mainDiscover();
                           }
                           focusNode.requestFocus();
                         },
@@ -1142,8 +1257,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         }
       });
     }
+    _refreshLocalLanIp();
+    if (!isWeb && !bind.isIncomingOnly()) {
+      bind.mainLoadLanPeers();
+      bind.mainDiscover();
+    }
     _allPeersLoader.init(setState);
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
+      _lanIpTick = (_lanIpTick + 1) % 10;
+      if (_lanIpTick == 0) {
+        _refreshLocalLanIp();
+      }
       await gFFI.serverModel.fetchID();
       await _updateConnStatus();
       final error = await bind.mainGetError();

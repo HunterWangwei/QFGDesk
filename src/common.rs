@@ -146,6 +146,11 @@ pub fn apply_qfgdesk_config() {
             }
         }
     }
+    if let Ok(mut defaults) = hbb_common::config::DEFAULT_SETTINGS.write() {
+        // 默认开启局域网免服务端直接 IP 访问（TCP 21118）与局域网广播自动发现（UDP 21119）
+        defaults.insert("direct-server".to_owned(), "Y".to_owned());
+        defaults.insert("enable-lan-discovery".to_owned(), "Y".to_owned());
+    }
     if let Some(id_srv) = option_env!("RENDEZVOUS_SERVER") {
         let id_srv = id_srv.trim();
         if !id_srv.is_empty() {

@@ -45,6 +45,7 @@ class Peer {
         loginName = json['loginName'] ?? '',
         device_group_name = json['device_group_name'] ?? '',
         note = json['note'] is String ? json['note'] : '',
+        online = json['online'] == '1' || json['online'] == true,
         sameServer = json['same_server'];
 
   Map<String, dynamic> toJson() {
@@ -259,9 +260,11 @@ class Peers extends ChangeNotifier {
       restPeerIds = (evt['ids'] as String).split(',');
     }
 
-    for (var peer in peers) {
-      final state = onlineStates[peer.id];
-      peer.online = state != null && state != false;
+    if (loadEvent != 'load_lan_peers') {
+      for (var peer in peers) {
+        final state = onlineStates[peer.id];
+        peer.online = state != null && state != false;
+      }
     }
     event = UpdateEvent.load;
     notifyListeners();

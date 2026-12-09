@@ -29,7 +29,7 @@ env:
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "1.6.0"
+  VERSION: "1.6.1"
 
 jobs:
   verify-secrets:
